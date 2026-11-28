@@ -231,6 +231,37 @@
   .bt-denoms{display:flex;flex-wrap:wrap;gap:6px;}
   .bt-denom{font-size:13px;font-weight:800;padding:7px 12px;border-radius:999px;border:1px solid var(--border);background:var(--panel2);color:var(--muted);cursor:pointer;min-width:46px;}
   .bt-denom.sel{background:color-mix(in srgb,var(--gold) 20%,var(--panel));border-color:var(--gold-dim);color:var(--gold-dim);}
+  /* Attack-ladder PICKER: a swipeable carousel of machine cards (denoms + bet levels), so you
+     match the physical machine by sight instead of by name. Centred card = the selection. */
+  .ladpick{position:relative;margin-top:6px;}
+  .ladpick-track{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;
+    -webkit-overflow-scrolling:touch;padding:4px 10%;scrollbar-width:none;}
+  .ladpick-track::-webkit-scrollbar{display:none;}
+  .ladcard{flex:0 0 80%;scroll-snap-align:center;background:var(--panel);border:1px solid var(--border);border-radius:14px;
+    padding:12px;cursor:pointer;min-height:124px;transition:border-color .15s,box-shadow .15s,opacity .15s;opacity:.62;}
+  .ladcard.sel{border-color:var(--gold);box-shadow:inset 0 0 0 1px var(--gold-dim),var(--shadow);opacity:1;}
+  .lc-name{font-size:15px;font-weight:800;color:var(--text);display:flex;align-items:center;gap:6px;}
+  .lc-check{margin-left:auto;color:var(--gold);font-weight:800;font-size:11px;opacity:0;white-space:nowrap;}
+  .ladcard.sel .lc-check{opacity:1;}
+  .lc-range{font-size:11px;font-weight:700;color:var(--gold-dim);margin-top:2px;font-variant-numeric:tabular-nums;}
+  .lc-tiers{margin-top:8px;display:flex;flex-direction:column;gap:7px;}
+  .lc-tier{display:flex;flex-direction:column;gap:4px;}
+  .lc-denoms{display:flex;flex-wrap:wrap;gap:4px;}
+  .lc-chip{font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;background:var(--panel2);border:1px solid var(--border);color:var(--muted);}
+  .lc-levels{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;line-height:1.3;}
+  .lc-sub{font-size:12px;color:var(--muted);margin-top:8px;line-height:1.4;}
+  .lc-note{font-size:11px;color:var(--faint);margin-top:8px;line-height:1.35;}
+  .ladpick-arrow{position:absolute;top:50%;transform:translateY(-50%);width:30px;height:30px;border-radius:999px;
+    border:1px solid var(--border);background:var(--panel2);color:var(--text);font-size:15px;font-weight:800;cursor:pointer;
+    z-index:2;display:flex;align-items:center;justify-content:center;opacity:.92;}
+  .ladpick-arrow[data-dir="-1"]{left:-4px;} .ladpick-arrow[data-dir="1"]{right:-4px;}
+  .ladpick-arrow:disabled{opacity:.2;cursor:default;}
+  .ladpick-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;}
+  .ladpick-dots{display:flex;gap:5px;flex-wrap:wrap;align-items:center;}
+  .ladpick-dot{width:7px;height:7px;border-radius:999px;background:var(--faint);border:none;padding:0;cursor:pointer;}
+  .ladpick-dot.on{background:var(--gold);}
+  .ladpick-add{background:none;border:none;color:var(--gold-dim);font-size:12px;font-weight:700;cursor:pointer;padding:4px 2px;white-space:nowrap;}
+  .ladpick-hint{font-size:11px;color:var(--muted);margin-top:6px;}
   .bpl-wrap{margin-top:16px;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:12px;}
   .bpl-head{font-size:12px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;color:var(--muted);margin-bottom:8px;}
   .bpl-table{width:100%;border-collapse:collapse;font-size:13px;}
@@ -831,7 +862,7 @@
 //  Supabase Auth (email/password) identity; Supabase Edge Functions
 //  (ct-whoami / ct-data / ct-write / ct-scan-ticket) scoped per user by JWT.
 // ═══════════════════════════════════════════════════════════════════════════
-const APP_VERSION='0.9.82';
+const APP_VERSION='0.9.83';
 document.getElementById('version-tag').textContent='v'+APP_VERSION;
 
 // ── Crash reporter ─────────────────────────────────────────────────────────
@@ -2341,13 +2372,90 @@ function bindCrapsBonus(pre){
 }
 
 // ── New / edit session ──────────────────────────────────────────────────────
-// Attack Ladder <select> options for a slot session: Standard + every machine table + "Add a New…".
-function ladderSelectOptions(sel){
-  let html='<option value="standard"'+((!sel||sel==='standard')?' selected':'')+'>'+esc(BASE_LADDERS.standard.label)+' (no machine)</option>';
-  profileKeys().forEach(k=>{const p=getProfile(k);if(!p)return;
-    html+='<option value="'+esc(k)+'"'+(sel===k?' selected':'')+'>'+esc(p.label)+'</option>';});
-  html+='<option value="__new">➕ Add a New Ladder…</option>';
-  return html;
+// Attack Ladder PICKER (slot sessions): a swipeable carousel of machine cards instead of a named
+// dropdown — you recognise the machine by its denoms + bet levels, not a label you have to invent.
+// One card per selectable ladder (Core Attack Ladder + every machine table); the centred card is the
+// selection, mirrored into a hidden #<pre>-ladder input the start handler already reads. "Add / scan"
+// is a separate button (so there's no fake card to land on).
+function ladderCardHTML(key,sel){
+  const on=key===sel?' sel':'';
+  if(key==='standard'){const b=BASE_LADDERS.standard;
+    return `<div class="ladcard${on}" data-key="standard">
+      <div class="lc-name">${esc(b.label)}<span class="lc-check">✓ Selected</span></div>
+      <div class="lc-range">No machine · scales to your buy-in</div>
+      <div class="lc-sub">${esc(b.sub||'')}<br>Generic dollar bankroll ladder — denom &amp; bet scale to your opening buy-in.</div>
+    </div>`;}
+  const p=getProfile(key);if(!p)return '';
+  const opts=profileOptions(p),bets=opts.map(o=>o.bet);
+  const lo=bets.length?Math.min(...bets):0,hi=bets.length?Math.max(...bets):0;
+  const prefLbl={denom:'Denom better',bet:'Bet better',unknown:'Either'}[p.pref||'denom']||'';
+  const tiers=(p.tiers||[]).map(t=>{
+    const denoms=(t.denoms||[]).map(d=>`<span class="lc-chip">${ladderDenom(num(d))}</span>`).join('');
+    const levels=(t.levels||[]).map(c=>+c).join(' · ');
+    return `<div class="lc-tier"><div class="lc-denoms">${denoms}</div><div class="lc-levels">${levels}</div></div>`;
+  }).join('');
+  return `<div class="ladcard${on}" data-key="${esc(key)}">
+    <div class="lc-name">${esc(p.label)}<span class="lc-check">✓ Selected</span></div>
+    <div class="lc-range">$${(+lo).toFixed(2)}–$${(+hi).toFixed(2)}${prefLbl?(' · '+prefLbl):''}</div>
+    <div class="lc-tiers">${tiers}</div>
+    ${p.note?`<div class="lc-note">${esc(p.note)}</div>`:''}
+  </div>`;
+}
+function ladderCardsMarkup(sel){
+  const keys=['standard',...profileKeys()];
+  if(!keys.includes(sel))sel='standard';
+  const cards=keys.map(k=>ladderCardHTML(k,sel)).join('');
+  const dots=keys.map((k,i)=>`<button type="button" class="ladpick-dot" data-idx="${i}" aria-label="Ladder ${i+1}"></button>`).join('');
+  return `<input type="hidden" id="f-ladder" value="${esc(sel)}">
+    <div class="ladpick" id="f-ladpick">
+      <button type="button" class="ladpick-arrow" data-dir="-1" aria-label="Previous ladder">‹</button>
+      <div class="ladpick-track" id="f-ladtrack">${cards}</div>
+      <button type="button" class="ladpick-arrow" data-dir="1" aria-label="Next ladder">›</button>
+    </div>
+    <div class="ladpick-foot">
+      <div class="ladpick-dots" id="f-laddots">${dots}</div>
+      <button type="button" class="ladpick-add" id="f-ladadd">➕ Add / scan a machine</button>
+    </div>
+    <div class="ladpick-hint">Swipe to the machine you're playing — match its denoms &amp; bet levels. Scales to your buy-in.</div>`;
+}
+// Wire the picker: centre-snap tracks the selection into the hidden input; taps/arrows/dots recentre;
+// "Add / scan" captures the half-filled form and detours to the builder, returning to this sheet.
+function wireLadderCards(pre,game,getCat){
+  const track=document.getElementById(pre+'-ladtrack'),hidden=document.getElementById(pre+'-ladder');
+  if(!track||!hidden)return;
+  const cards=[...track.querySelectorAll('.ladcard')];if(!cards.length)return;
+  const dots=[...document.querySelectorAll('#'+pre+'-laddots .ladpick-dot')];
+  const prev=document.querySelector('#'+pre+'-ladpick .ladpick-arrow[data-dir="-1"]');
+  const next=document.querySelector('#'+pre+'-ladpick .ladpick-arrow[data-dir="1"]');
+  const idxOf=key=>{const i=cards.findIndex(c=>c.dataset.key===key);return i<0?0:i;};
+  const centerLeft=card=>card.offsetLeft-(track.clientWidth-card.clientWidth)/2;
+  const scrollToIdx=(i,smooth)=>{i=Math.max(0,Math.min(cards.length-1,i));
+    track.scrollTo({left:centerLeft(cards[i]),behavior:smooth?'smooth':'auto'});};
+  const nearestIdx=()=>{const c=track.scrollLeft+track.clientWidth/2;let bi=0,bd=Infinity;
+    cards.forEach((card,i)=>{const d=Math.abs((card.offsetLeft+card.clientWidth/2)-c);if(d<bd){bd=d;bi=i;}});return bi;};
+  const markSel=i=>{i=Math.max(0,Math.min(cards.length-1,i));hidden.value=cards[i].dataset.key;
+    cards.forEach((c,j)=>c.classList.toggle('sel',j===i));
+    dots.forEach((d,j)=>d.classList.toggle('on',j===i));
+    if(prev)prev.disabled=i<=0;if(next)next.disabled=i>=cards.length-1;};
+  markSel(idxOf(hidden.value));
+  const center=()=>scrollToIdx(idxOf(hidden.value),false);
+  if(window.ResizeObserver){let done=false;const ro=new ResizeObserver(()=>{if(track.clientWidth>0&&!done){done=true;center();}});ro.observe(track);}
+  else requestAnimationFrame(center);
+  let t=null;
+  track.addEventListener('scroll',()=>{if(t)clearTimeout(t);t=setTimeout(()=>markSel(nearestIdx()),90);});
+  cards.forEach((card,i)=>card.addEventListener('click',()=>{markSel(i);scrollToIdx(i,true);}));
+  dots.forEach((d,i)=>d.addEventListener('click',()=>{markSel(i);scrollToIdx(i,true);}));
+  if(prev)prev.addEventListener('click',()=>{const i=idxOf(hidden.value)-1;markSel(i);scrollToIdx(i,true);});
+  if(next)next.addEventListener('click',()=>{const i=idxOf(hidden.value)+1;markSel(i);scrollToIdx(i,true);});
+  const addBtn=document.getElementById(pre+'-ladadd');
+  if(addBtn)addBtn.addEventListener('click',()=>{
+    const curKey=hidden.value||'standard';
+    const cap={name:document.getElementById(pre+'-name').value,variant:document.getElementById(pre+'-variant').value,
+      strategy:document.getElementById(pre+'-strategy')?.value||'',category:getCat?getCat():'slot',
+      denom:document.getElementById(pre+'-denom')?.value,bet:document.getElementById(pre+'-bet')?.value,
+      buyin:document.getElementById(pre+'-buyin').value,casino:document.getElementById(pre+'-casino').value,ladder:curKey};
+    openBetTableBuilder(null,savedKey=>openSessionSheet(game,{...cap,ladder:savedKey||curKey}));
+  });
 }
 // `prefill` carries the in-progress field values back after the "Add a New Ladder" builder detour.
 function openSessionSheet(game,prefill){
@@ -2382,8 +2490,7 @@ function openSessionSheet(game,prefill){
     <div class="money-input"><span class="dollar">$</span><input id="f-buyin" inputmode="decimal" placeholder="100" value="${vBuyin??''}"></div>
     <div id="f-ladder-wrap" style="${cat==='slot'?'':'display:none'}">
       <label class="field">Attack Ladder</label>
-      <select id="f-ladder">${ladderSelectOptions(defLadder)}</select>
-      <div class="muted" style="font-size:11px;margin-top:4px;">Scales to your opening buy-in. “Add a New Ladder” opens the editor — scan the machine right there.</div>
+      ${ladderCardsMarkup(defLadder)}
     </div>
     <label class="field">Casino (optional)</label>
     ${casinoSelect('f-casino', vCasino)}
@@ -2409,18 +2516,10 @@ function openSessionSheet(game,prefill){
       applyStrategyUI('f',selCat);
       applyCents(document.getElementById('f-buyin'),usesCents(selCat));
     }));
-    // "Add a New Ladder" → capture the half-filled form, open the builder (with OCR), and return here.
-    const ladSel=document.getElementById('f-ladder');
-    let prevLadder=ladSel?ladSel.value:'standard';
-    const cap=()=>({name:document.getElementById('f-name').value,variant:document.getElementById('f-variant').value,
-      strategy:document.getElementById('f-strategy')?.value||'',category:selCat,
-      denom:document.getElementById('f-denom')?.value,bet:document.getElementById('f-bet')?.value,
-      buyin:document.getElementById('f-buyin').value,casino:document.getElementById('f-casino').value,ladder:prevLadder});
-    if(ladSel)ladSel.addEventListener('change',()=>{
-      if(ladSel.value==='__new'){ladSel.value=prevLadder;const pf2=cap();
-        openBetTableBuilder(null,(savedKey)=>openSessionSheet(game,{...pf2,ladder:savedKey||prevLadder}));return;}
-      prevLadder=ladSel.value;
-    });
+    // Swipeable ladder picker (centre card = selection, mirrored to hidden #f-ladder). "Add / scan"
+    // captures the half-filled form and detours to the builder, returning here.
+    wireLadderCards('f',game,()=>selCat);
+    const ladSel=document.getElementById('f-ladder');   // hidden input; the start handler reads .value
     const startBtn=document.getElementById('f-start');
     startBtn.addEventListener('click',async()=>{
       if(startBtn.disabled)return;
