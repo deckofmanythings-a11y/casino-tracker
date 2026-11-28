@@ -831,7 +831,7 @@
 //  Supabase Auth (email/password) identity; Supabase Edge Functions
 //  (ct-whoami / ct-data / ct-write / ct-scan-ticket) scoped per user by JWT.
 // ═══════════════════════════════════════════════════════════════════════════
-const APP_VERSION='0.9.81';
+const APP_VERSION='0.9.82';
 document.getElementById('version-tag').textContent='v'+APP_VERSION;
 
 // ── Crash reporter ─────────────────────────────────────────────────────────
@@ -1198,30 +1198,20 @@ const BASE_LADDERS={standard:{label:'Core Attack Ladder',sub:'$100 Dragon/Phoeni
 function isBaseKey(k){return k==='standard'||k==='high_limit';}
 // Credit-based machines (Super Hot Flaming Pots, Mystery of the Lamp, the 88 Fortunes / Dancing
 // Drums family…) don't take an arbitrary dollar bet: you pick a DENOMINATION, then a credit "bet
-// level" from that machine's menu, and the dollar bet = denom × credits. Each BET_PROFILE captures
+// level" from that machine's menu, and the dollar bet = denom × credits. Each machine table captures
 // one real machine's menu, by denomination tier (read off the machine's bet-select screen). We
-// rebuild the Attack Ladder for a profile by mapping each rung's target bet to an achievable
+// rebuild the Attack Ladder for a table by mapping each rung's target bet to an achievable
 // denom×credits — leaning toward a HIGHER denomination (bigger jackpot payouts = a little inherent
 // EV), even if that lands a bit farther from the source bet. DENOM_PULL controls how far.
 // Bands + lock-ups unchanged.
-// Three profiles ship in code (machines the user photographed). User-built ones live in
-// state.bet_profiles (ct_bet_profiles, synced) and merge in through allProfiles(). A profile is
-// {label,short,note,tiers:[{denoms:[],levels:[]}]}; getProfile(key) resolves either source.
-const BUILTIN_PROFILES={
-  flaming_pots:{short:'Flaming Pots',label:'Super Hot Flaming Pots',note:'≥88 credits = all jackpots eligible',pref:'bet',
-    tiers:[{denoms:[0.01,0.02],levels:[88,176,264,528,880]},{denoms:[0.05,0.10],levels:[38,76,114,152,190]},{denoms:[1,2],levels:[10,20,30,40,50]}]},
-  mystery_lamp:{short:'Mystery of the Lamp',label:'Mystery of the Lamp',note:'More credits = better jackpot odds',pref:'bet',
-    tiers:[{denoms:[0.01,0.02],levels:[80,120,160,240,400]},{denoms:[0.05,0.10],levels:[40,60,80,120,200]},{denoms:[1,2],levels:[8,12,16,24,40]}]},
-  frightful_fortunes:{short:'Frightful Fortunes',label:'Frightful Fortunes',note:'Brain Bonanza / Popping Pumpkins — same 75/150/225/375/750 at every denom',
-    tiers:[{denoms:[0.01,0.02,0.05,0.10],levels:[75,150,225,375,750]}]},
-};
+// There are NO built-in machine tables (the baked-in-ladder concept is retired): every table is user
+// data in state.bet_profiles (ct_bet_profiles, synced), surfaced through allProfiles(). A table is
+// {label,short,note,pref,tiers:[{denoms:[],levels:[]}]}; getProfile(key) resolves it.
 function customProfiles(){const m={};(state.bet_profiles||[]).forEach(p=>{
   if(!p||!p.key||!Array.isArray(p.tiers))return;
   m[p.key]={label:p.label||p.key,short:p.short||p.label||p.key,note:p.note||'',pref:p.pref||'denom',tiers:p.tiers,custom:true,id:p.id};});return m;}
-// Once the built-ins have been seeded into the user's own (editable) tables, stop merging the
-// hard-coded copies so an edited/deleted one isn't shadowed or resurrected by the const.
-function allProfiles(){let seeded=false;try{seeded=!!(mockDB&&mockDB._seededBuiltins);}catch(_){}
-  const base=seeded?{}:BUILTIN_PROFILES;return {...base,...customProfiles()};}
+// Every machine table is user data; there are no hard-coded tables to merge in.
+function allProfiles(){return customProfiles();}
 // Keys of every machine table, sorted alphabetically by name (so the manager list and the ladder
 // dropdowns show the added ladders A→Z). Case-insensitive, number-aware.
 function profileKeys(){const m=allProfiles();
@@ -1344,14 +1334,13 @@ const _ladderCache={};
 function profileLadder(key){const p=getProfile(key);if(!p)return LADDER;
   const sig=key+'|'+(p.pref||'denom')+'|'+JSON.stringify(p.tiers);return _ladderCache[sig]||(_ladderCache[sig]=buildProfileLadder(p));}
 // Resolve a session's bet-profile key (or null = standard). The catalog game's bet_profile is the
-// source of truth ('standard' = explicit standard); a legacy credit_min===88 maps to flaming_pots.
+// source of truth ('standard' = explicit standard).
 // Ad-hoc sessions (no catalog game) use a per-session localStorage override.
 function gameForSession(s){return (state.games||[]).find(g=>g.id===s.game_id)||null;}
 function ladderProfileKey(s){
   const g=gameForSession(s);
   if(g){
     if(g.bet_profile)return g.bet_profile==='standard'?null:((g.bet_profile==='high_limit'||getProfile(g.bet_profile))?g.bet_profile:null);
-    if(num(g.credit_min)===88)return 'flaming_pots';
     return null;
   }
   try{const o=localStorage.getItem('ct_lprof_'+s.id);return (o&&(o==='high_limit'||getProfile(o)))?o:null;}catch(_){return null;}
@@ -1828,9 +1817,9 @@ function boot(acct,bootstrap){
   $('app').classList.add('show');
   setTab(currentTab||'today');
   maybeShowCompsPopup();
-  // Owner-scoped one-time ladder wipe must finish (and mark builtins seeded) BEFORE the builtin seeding
-  // runs, so the three built-in tables don't get re-created this load.
-  (async()=>{try{await wipeLaddersOnce();}catch(_){}seedBuiltinLaddersOnce();})();
+  // Owner-scoped one-time ladder wipe (idempotent; already run for the owner). No builtin seeding now —
+  // every machine table is user data.
+  (async()=>{try{await wipeLaddersOnce();}catch(_){}})();
 }
 // One-time, flagged data cleanups on the user's own data (DRIVE/MOCK). Idempotent and safe to leave
 // in place — the flag stops it re-running, and each step no-ops if already clean.
@@ -1855,16 +1844,11 @@ function runDataFixupsOnce(){
   if(DRIVE)scheduleDriveSave();
   applyBootstrap(mockBootstrap(state.today||todayLocal()));cacheState();
 }
-// One-time: copy the hard-coded built-in machine tables into the user's own data so they're fully
-// editable/deletable like any other. Runs once per account (flag persists in the Drive file); an
-// already-present key is skipped, and a later delete won't be resurrected (allProfiles stops merging
-// the consts once the flag is set).
 // One-time "tabula rasa", SCOPED TO A SINGLE ACCOUNT (this is an open multi-user app — a global wipe
 // would clear every user's ladders). Gate = salted SHA-256 of the account email, so no plaintext
-// identity ships in the public source. For the matching account it removes every machine table, detaches
-// any catalog game pointing at one, and marks builtins as seeded so seedBuiltinLaddersOnce() won't
-// restore them. Flagged + now persisted (normalizeDB), so it runs exactly once and never touches a
-// ladder the user builds afterward. Everyone else: no-op.
+// identity ships in the public source. For the matching account it removes every machine table and detaches
+// any catalog game pointing at one. Flagged + persisted (normalizeDB), so it runs exactly once and never
+// touches a ladder the user builds afterward. Everyone else: no-op.
 const WIPE_LADDERS_EMAIL_HASH='cd4c76c4992b3e1f2ddfb516ed07e9d782a86dd6155f1361db289d30150c8ae3';
 async function sha256Hex(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));
   return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');}
@@ -1881,18 +1865,6 @@ async function wipeLaddersOnce(){
   if(DRIVE)scheduleDriveSave();
   applyBootstrap(mockBootstrap(state.today||todayLocal()));cacheState();
   if(currentTab==='games')renderGames();
-}
-async function seedBuiltinLaddersOnce(){
-  if(!(DRIVE||MOCK)||!mockDB||mockDB._seededBuiltins)return;
-  const have=new Set((mockDB.bet_profiles||[]).map(p=>p.key));
-  let last=null;
-  for(const [key,p] of Object.entries(BUILTIN_PROFILES)){
-    if(have.has(key))continue;
-    last=await api('ct-write',{action:'save-bet-profile',key,label:p.label,short:p.short,note:p.note||null,pref:p.pref||'denom',tiers:JSON.parse(JSON.stringify(p.tiers))});
-  }
-  mockDB._seededBuiltins=1;
-  if(DRIVE)scheduleDriveSave();
-  if(last&&last.ok){applyBootstrap(last.bootstrap);cacheState();if(currentTab==='games')renderGames();}
 }
 async function doSignOut(){
   if(DRIVE){
@@ -3823,7 +3795,7 @@ function openGameSheet(game){
     enableCents(document.getElementById('g-bet'));
     applyStrategyUI('g',selCat);
     // Bet-structure profile for credit-based machines (slot games only).
-    let selProfile=(g.bet_profile&&(g.bet_profile==='standard'||g.bet_profile==='high_limit'||getProfile(g.bet_profile)))?g.bet_profile:(num(g.credit_min)===88?'flaming_pots':'standard');
+    let selProfile=(g.bet_profile&&(g.bet_profile==='standard'||g.bet_profile==='high_limit'||getProfile(g.bet_profile)))?g.bet_profile:'standard';
     const bpSel=document.getElementById('g-betprofile');if(bpSel){bpSel.value=selProfile;bpSel.addEventListener('change',()=>selProfile=bpSel.value);}
     let hideName=!!g.hide_name;
     const hnSw=document.getElementById('g-hidename');if(hnSw)hnSw.addEventListener('click',()=>{hideName=!hideName;hnSw.classList.toggle('on',hideName);});
@@ -4105,7 +4077,7 @@ function mockSeed(){
       {id:'g4',name:'Blackjack',category:'table',default_denom:null,default_bet:null,default_buyin:300,sort_order:3,archived:false},
       {id:'g5',name:'Dbl Double Bonus',category:'video_poker',default_denom:0.25,default_bet:1.25,sort_order:4,archived:false},
       {id:'g6',name:'Craps',category:'bubble_craps',variant:'3 Point Molly',strategy:'Pass line with odds and two Come bets with odds at all times',default_denom:null,default_bet:null,default_buyin:100,sort_order:5,archived:false,favorite:true},
-      {id:'g9',name:'Super Hot Flaming Pots',category:'slot',default_denom:0.01,default_bet:0.88,bet_profile:'flaming_pots',sort_order:8,archived:false,favorite:true},
+      {id:'g9',name:'Super Hot Flaming Pots',category:'slot',default_denom:0.01,default_bet:0.88,bet_profile:'standard',sort_order:8,archived:false,favorite:true},
       {id:'g10',name:'Mystery of the Lamp',category:'slot',default_denom:0.01,default_bet:1.20,bet_profile:'mystery_lamp',sort_order:9,archived:false,favorite:true},
       {id:'g11',name:'Frightful Fortunes',category:'slot',default_denom:0.01,default_bet:1.50,bet_profile:'frightful_fortunes',sort_order:10,archived:false,favorite:true},
     ],
