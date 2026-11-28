@@ -868,7 +868,7 @@
 //  Supabase Auth (email/password) identity; Supabase Edge Functions
 //  (ct-whoami / ct-data / ct-write / ct-scan-ticket) scoped per user by JWT.
 // ═══════════════════════════════════════════════════════════════════════════
-const APP_VERSION='0.9.84';
+const APP_VERSION='0.9.85';
 document.getElementById('version-tag').textContent='v'+APP_VERSION;
 
 // ── Crash reporter ─────────────────────────────────────────────────────────
@@ -1383,6 +1383,19 @@ function ladderProfileKey(s){
   try{const o=localStorage.getItem('ct_lprof_'+s.id);return (o&&(o==='high_limit'||getProfile(o)))?o:null;}catch(_){return null;}
 }
 function ladderTable(s){const k=ladderProfileKey(s);if(k==='high_limit')return LADDER_HL;return k?profileLadder(k):LADDER;}
+// The dollar bet shown on the session's CURRENT ladder rung — resolved EXACTLY like the live widget
+// (renderLadderDynamic): the SESSION's own bet_profile (sessionLadderKey, NOT the game's default), scaled
+// to the session's opening buy-in. Used to pre-fill a bonus's base bet so it matches the ladder the player
+// was actually on. (The old bonus prefill used ladderTable()/the unscaled Core ladder → wrong bet AND wrong
+// ladder whenever the session's chosen ladder differed from the game default.)
+function sessionRungBet(s){
+  if(!s)return null;
+  const pk=sessionLadderKey(s);
+  const prof=(pk&&!isBaseKey(pk))?getProfile(pk):null;
+  const tbl=ladderForBalance(sessionOpeningBuyin(s),prof);
+  const r=tbl[ladderState(s).rung];
+  return (r&&r.bet!=null)?r.bet:null;
+}
 // Starts minimized behind a pill; only an explicit '1' (user opened it) expands it.
 function ladderOpen(){try{return localStorage.getItem('ct_ladder_open')==='1';}catch(_){return false;}}
 // A fresh session (no stored rung yet) starts on Cruise — the ~$100 buy-in level.
@@ -2663,10 +2676,16 @@ function openBuyinSheet(sessionId){
 // ── Add bonus (the headline feature) ─────────────────────────────────────────
 function openBonusSheet(sessionId){
   const s=findSession(sessionId);
-  // Pre-fill the base bet: the session's own bet size if set, else the CURRENT Attack Ladder rung's
-  // bet — so a bonus logged mid-attack already knows what you're betting without re-typing it.
-  let baseBet=(s&&s.bet_size!=null&&s.bet_size!=='')?s.bet_size:'';
-  if(baseBet===''&&s){try{const r=ladderTable(s)[ladderState(s).rung];if(r&&r.bet)baseBet=r.bet;}catch(_){}}
+  // Pre-fill the base bet so a bonus logged mid-attack already knows what you're betting. For a SLOT the
+  // Attack Ladder is the source of truth, so the CURRENT rung's bet wins (resolved from the session's own
+  // ladder, scaled to its buy-in — sessionRungBet); fall back to a typed base bet. Other categories (VP…)
+  // have no meaningful ladder bet, so a typed base bet wins, with the ladder only as a last resort.
+  let baseBet='';
+  if(s){
+    const sized=(s.bet_size!=null&&s.bet_size!=='')?String(s.bet_size):'';
+    let rungBet='';try{const b=sessionRungBet(s);if(b!=null)rungBet=b;}catch(_){}
+    baseBet=(s.category==='slot')?(rungBet!==''?rungBet:sized):(sized!==''?sized:rungBet);
+  }
   openSheet('Log a bonus',`
     <label class="field">Bonus / win amount</label>
     <div class="money-input"><span class="dollar">$</span><input id="bo-amt" inputmode="decimal" placeholder="250"></div>
