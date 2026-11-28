@@ -268,6 +268,28 @@
   .ladpick-dot.on{background:var(--gold);}
   .ladpick-add{background:none;border:none;color:var(--gold-dim);font-size:12px;font-weight:700;cursor:pointer;padding:4px 2px;white-space:nowrap;}
   .ladpick-hint{font-size:11px;color:var(--muted);margin-top:6px;}
+  /* Bankroll: two wallets + quick adjustments */
+  .wallet-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px;}
+  .wallet{background:var(--panel2);border:1px solid var(--border);border-radius:14px;padding:12px;}
+  .wallet.primary{border-color:var(--gold-dim);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--gold) 22%,transparent);}
+  .wal-lbl{font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);}
+  .wal-amt{font-size:25px;font-weight:800;font-variant-numeric:tabular-nums;margin-top:2px;}
+  .wal-sub{font-size:11px;color:var(--muted);margin-top:2px;}
+  .qbtns{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;}
+  .qbtn{flex:1 1 auto;min-width:72px;padding:8px 6px;border-radius:10px;border:1px solid var(--border);background:var(--panel);color:var(--text);font-size:12px;font-weight:800;cursor:pointer;}
+  .qbtn.minus{color:var(--loss);border-color:color-mix(in srgb,var(--loss) 35%,var(--border));}
+  .qbtn.plus{color:var(--win);border-color:color-mix(in srgb,var(--win) 35%,var(--border));}
+  .qbtn:disabled{opacity:.4;cursor:default;}
+  .bk-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;}
+  .bk-actions .btn{flex:1 1 auto;min-width:96px;}
+  .bk-casino{display:inline-flex;align-items:center;gap:5px;background:var(--panel2);border:1px solid var(--border);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700;color:var(--text);cursor:pointer;margin-top:6px;}
+  .stake-list{margin-top:6px;}
+  .stake-row{display:flex;align-items:center;gap:8px;padding:9px 0;border-top:1px solid var(--faint);font-size:13px;}
+  .stake-row .sr-amt{margin-left:auto;font-weight:800;font-variant-numeric:tabular-nums;color:var(--loss);}
+  .stake-row .btn{padding:6px 10px;font-size:12px;}
+  .person-chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0;}
+  .person-chip{padding:7px 12px;border-radius:999px;border:1px solid var(--border);background:var(--panel2);color:var(--muted);font-size:13px;font-weight:700;cursor:pointer;}
+  .person-chip.sel{background:var(--gold);color:var(--on-gold);border-color:var(--gold-dim);}
   .bpl-wrap{margin-top:16px;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:12px;}
   .bpl-head{font-size:12px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;color:var(--muted);margin-bottom:8px;}
   .bpl-table{width:100%;border-collapse:collapse;font-size:13px;}
@@ -868,7 +890,7 @@
 //  Supabase Auth (email/password) identity; Supabase Edge Functions
 //  (ct-whoami / ct-data / ct-write / ct-scan-ticket) scoped per user by JWT.
 // ═══════════════════════════════════════════════════════════════════════════
-const APP_VERSION='0.9.85';
+const APP_VERSION='0.9.86';
 document.getElementById('version-tag').textContent='v'+APP_VERSION;
 
 // ── Crash reporter ─────────────────────────────────────────────────────────
@@ -931,7 +953,7 @@ function readCache(){try{const s=localStorage.getItem(CACHE_KEY);return s?JSON.p
 let account=null;
 let userEmail=null;
 let booted=false;
-let state={today:todayLocal(),games:[],active_trip:null,active_trip_totals:null,sessions:[],carryover_open:[],stakes:[],comps:[],comp_casinos:[],recent_games:[],hitlist:[],bet_profiles:[],household:[]};
+let state={today:todayLocal(),games:[],active_trip:null,active_trip_totals:null,sessions:[],carryover_open:[],stakes:[],comps:[],comp_casinos:[],recent_games:[],hitlist:[],bet_profiles:[],household:[],bankroll_events:[]};
 let currentTab='today';
 let lastJackpots=[];
 let statsData=null;
@@ -1553,7 +1575,7 @@ function applyBootstrap(b){if(!b)return;state={...state,...b};applyCasinoTheme(s
 //  file in the user's own Drive for storage. The local engine (mockWrite /
 //  mockBootstrap, below) runs the mutations; this layer just loads & persists.
 // ═══════════════════════════════════════════════════════════════════════════
-function emptyDB(acct){return {account:acct,games:[],trips:[],sessions:[],stakes:[],comps:[],comp_casinos:[],hitlist:[],bet_profiles:[],household:[],_rev:0};}
+function emptyDB(acct){return {account:acct,games:[],trips:[],sessions:[],stakes:[],comps:[],comp_casinos:[],hitlist:[],bet_profiles:[],household:[],bankroll_events:[],_rev:0};}
 let gTokenClient=null,gAccessToken=null,gTokenExp=0;
 let driveFileId=null,driveVersion=0,driveSaveTimer=null,driveSaving=false,driveDirty=false;
 let driveOffline=false,driveBackoff=2500;
@@ -1620,7 +1642,7 @@ function stampLocal(){mockDB._rev=(mockDB._rev||0)+1;mockDB._savedAt=new Date().
 function serializeDB(){mockDB._schema=1;return mockDB;} // _rev already current (bumped by stampLocal)
 // Coerce a loaded file into the in-memory DB shape; account is always the current Google identity.
 function normalizeDB(data,acct){const d=(data&&typeof data==='object')?data:{};const db=emptyDB(acct);
-  ['games','trips','sessions','stakes','comps','comp_casinos','hitlist','bet_profiles','household'].forEach(k=>{if(Array.isArray(d[k]))db[k]=d[k];});
+  ['games','trips','sessions','stakes','comps','comp_casinos','hitlist','bet_profiles','household','bankroll_events'].forEach(k=>{if(Array.isArray(d[k]))db[k]=d[k];});
   db.sessions.forEach(s=>{s.buyins=s.buyins||[];s.bonuses=s.bonuses||[];});
   db._rev=d._rev||0;
   // Carry over bookkeeping/one-time flags (_seededBuiltins, _mig_*, _savedAt, _schema …) so "run once"
@@ -1722,7 +1744,7 @@ async function importFromSupabase(email,password){
 function mergeImport(src){
   const exp=(src&&src.export)?src.export:src;if(!exp||typeof exp!=='object')throw new Error('Not a valid backup.');
   let added=0;
-  ['games','trips','sessions','stakes','comps','comp_casinos','hitlist','bet_profiles','household'].forEach(k=>{
+  ['games','trips','sessions','stakes','comps','comp_casinos','hitlist','bet_profiles','household','bankroll_events'].forEach(k=>{
     const cur=mockDB[k]||(mockDB[k]=[]);const ids=new Set(cur.map(x=>x&&x.id));
     (Array.isArray(exp[k])?exp[k]:[]).forEach(row=>{if(row&&row.id&&!ids.has(row.id)){cur.push(row);ids.add(row.id);added++;}});
   });
@@ -1927,7 +1949,7 @@ async function doSignOut(){
     try{localStorage.removeItem(CACHE_KEY);}catch(_){}
   }
   account=null;booted=false;userEmail=null;
-  state={today:todayLocal(),games:[],active_trip:null,active_trip_totals:null,sessions:[],carryover_open:[],stakes:[],comps:[],comp_casinos:[],recent_games:[],hitlist:[],bet_profiles:[],household:[]};
+  state={today:todayLocal(),games:[],active_trip:null,active_trip_totals:null,sessions:[],carryover_open:[],stakes:[],comps:[],comp_casinos:[],recent_games:[],hitlist:[],bet_profiles:[],household:[],bankroll_events:[]};
   $('app').classList.remove('show');
   showAuthScreen('login');
 }
@@ -2084,10 +2106,11 @@ function renderToday(){
   const tb=document.getElementById('trip-banner');
   if(state.active_trip&&state.active_trip_totals){
     const t=state.active_trip,tt=state.active_trip_totals;
+    const stash=num(tt.cashout_wallet)>0.001?` · 🔒 ${money(tt.cashout_wallet)} set aside`:'';
     tb.innerHTML=`<div class="trip-banner">
-      <div class="tb-label">💰 In pocket · ${esc(t.name)}</div>
-      <div class="tb-pocket ${netClass(tt.net)}">${money(tt.remaining)}</div>
-      <div class="tb-sub">Brought <b>${money(t.starting_bankroll)}</b>${t.casino?' · '+esc(t.casino):''} · net ${signMoney(tt.net)}</div>
+      <div class="tb-label">💰 Bankroll${t.casino?' · '+esc(t.casino):''}</div>
+      <div class="tb-pocket ${netClass(tt.net)}">${money(tt.bankroll_wallet)}</div>
+      <div class="tb-sub">net ${signMoney(tt.net)}${stash}${num(tt.pocketed)>0.001?` · 🏦 ${money(tt.pocketed)} pocketed`:''}</div>
     </div>`;
   }else tb.innerHTML='';
 
@@ -2724,11 +2747,19 @@ function openBonusSheet(sessionId){
 // ── Cash out ─────────────────────────────────────────────────────────────────
 function openCashoutSheet(sessionId){
   const s=findSession(sessionId);
+  const hasBankroll=!!(state.active_trip);
+  let dest=(s&&s.cashout_dest==='cashout')?'cashout':'bankroll';
   openSheet('Cash out',`
     <div class="muted" style="font-size:13px;margin-bottom:8px;">${esc(s?.game_name||'')} · bought in ${money(s?.buy_in_total)}</div>
     <label class="field">Cash-out amount</label>
     <div class="money-input"><span class="dollar">$</span><input id="co-amt" inputmode="decimal" placeholder="0"></div>
     <div class="mult-preview">Session net<b id="co-net">—</b></div>
+    ${hasBankroll?`<label class="field">Where do the proceeds go?</label>
+    <div class="seg" id="co-dest">
+      <button type="button" data-dest="bankroll" class="${dest==='bankroll'?'sel':''}">↩ Bankroll <small>(reuse)</small></button>
+      <button type="button" data-dest="cashout" class="${dest==='cashout'?'sel':''}">🔒 Cash-Out <small>(set aside)</small></button>
+    </div>
+    <div class="muted" id="co-dest-hint" style="font-size:11px;margin-top:4px;"></div>`:''}
     <div class="sheet-actions"><button class="btn" data-close-sheet>Cancel</button>
       <button class="btn primary" id="co-done">End session</button></div>
   `,()=>{
@@ -2737,13 +2768,17 @@ function openCashoutSheet(sessionId){
     function recalc(){const n=num(amt.value)-num(s?.buy_in_total);net.textContent=signMoney(n);
       net.className='';net.classList.add(netClass(n));}
     amt.addEventListener('input',recalc);amt.focus();recalc();
-
+    const hint=document.getElementById('co-dest-hint');
+    const paintDest=()=>{document.querySelectorAll('#co-dest button').forEach(x=>x.classList.toggle('sel',x.dataset.dest===dest));
+      if(hint)hint.textContent=dest==='cashout'?'Held aside — won’t fund buy-ins until you return it.':'Back into your playable Bankroll wallet.';};
+    document.querySelectorAll('#co-dest button').forEach(bt=>bt.addEventListener('click',()=>{dest=bt.dataset.dest;paintDest();}));
+    paintDest();
     const coBtn=document.getElementById('co-done');
     coBtn.addEventListener('click',async()=>{
       if(coBtn.disabled)return;
       coBtn.disabled=true;coBtn.textContent='Ending…';
       const v=document.getElementById('co-amt').value||'0';
-      if(!afterWrite(await api('ct-write',{action:'save-session',id:sessionId,cash_out:v}))){coBtn.disabled=false;coBtn.textContent='End session';}
+      if(!afterWrite(await api('ct-write',{action:'save-session',id:sessionId,cash_out:v,cashout_dest:dest}))){coBtn.disabled=false;coBtn.textContent='End session';}
     });
   });
 }
@@ -3064,42 +3099,200 @@ function copyJackpots(list){
 }
 
 // ── Bankroll ─────────────────────────────────────────────────────────────────
+// Outstanding stakes (money fronted to wife/kid/etc.) for the active bankroll — windowed by its start,
+// same as the balance math. exposure = stake_amount − returned.
+function activeStakes(t){
+  const st=(t&&t.started_at)||'';
+  return (state.stakes||[]).filter(k=>(!st||String(k.started_at||'')>=st)&&(num(k.stake_amount)-num(k.returned))>0.001)
+    .sort((a,b)=>String(a.started_at||'').localeCompare(String(b.started_at||'')));
+}
 function renderBankroll(){
   const body=document.getElementById('bankroll-body');
   const t=state.active_trip,tt=state.active_trip_totals;
   if(t&&tt){
-    body.innerHTML=`<div class="card" style="text-align:center;">
-      <div class="t-label">${esc(t.name)}${t.casino?' · '+esc(t.casino):''}</div>
-      <div class="t-val ${netClass(tt.remaining-num(t.starting_bankroll))}" style="font-size:42px;margin:6px 0;">${money(tt.remaining)}</div>
-      <div class="muted" style="font-size:12px;">in pocket now</div>
-      <div class="tile-grid" style="margin-top:14px;">
-        <div class="tile"><div class="t-label">Started with</div><div class="t-val">${money(t.starting_bankroll)}</div></div>
-        <div class="tile"><div class="t-label">Trip net</div><div class="t-val ${netClass(tt.net)}">${signMoney(tt.net)}</div></div>
-        <div class="tile"><div class="t-label">Total in</div><div class="t-val">${money(tt.buyins)}</div></div>
-        <div class="tile"><div class="t-label">Total out</div><div class="t-val">${money(tt.cashouts)}</div></div>
+    const stakes=activeStakes(t);
+    const stakesHtml=stakes.length?`<div class="card"><div style="font-weight:700;margin-bottom:2px;">Staked out</div>
+      <div class="bk-sub" style="font-size:12px;">Money fronted to others — out of the Bankroll until returned.</div>
+      <div class="stake-list">${stakes.map(k=>{const out=num(k.stake_amount)-num(k.returned);
+        return `<div class="stake-row"><span>${esc(k.person||'Player')}</span><span class="sr-amt">−${money(out)}</span>
+          <button class="btn" data-repay="${k.id}">Paid back</button></div>`;}).join('')}</div></div>`:'';
+    body.innerHTML=`<div class="card">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <div><div class="t-label" style="font-weight:800;">${esc(t.name)}</div>
+          <button class="bk-casino" id="bk-switch">📍 ${esc(t.casino||'No casino set')} ▾</button></div>
       </div>
-      <button class="btn danger btn-lg" style="margin-top:16px;" id="bk-close">End this trip</button>
-    </div>`;
+      <div class="wallet-grid">
+        <div class="wallet primary"><div class="wal-lbl">Bankroll wallet</div>
+          <div class="wal-amt ${netClass(tt.bankroll_wallet)}">${money(tt.bankroll_wallet)}</div>
+          <div class="wal-sub">playable${tt.stakes_out>0?` · ${money(tt.stakes_out)} staked out`:''}</div>
+          <div class="qbtns">
+            <button class="qbtn plus" id="bk-add">＋ Add funds</button>
+            <button class="qbtn minus" id="bk-stakeout">− Stake out</button>
+          </div>
+        </div>
+        <div class="wallet"><div class="wal-lbl">Cash-Out wallet</div>
+          <div class="wal-amt">${money(tt.cashout_wallet)}</div>
+          <div class="wal-sub">tickets &amp; chips set aside</div>
+          <div class="qbtns">
+            <button class="qbtn" id="bk-aside">Set aside →</button>
+            <button class="qbtn" id="bk-returnall" ${tt.cashout_wallet>0.001?'':'disabled'}>← Return all</button>
+          </div>
+        </div>
+      </div>
+      <div class="tile-grid" style="margin-top:12px;">
+        <div class="tile"><div class="t-label">Brought in</div><div class="t-val">${money(num(t.starting_bankroll)+num(tt.added))}</div></div>
+        <div class="tile"><div class="t-label">Play net</div><div class="t-val ${netClass(tt.net)}">${signMoney(tt.net)}</div></div>
+        <div class="tile"><div class="t-label">Pocketed</div><div class="t-val win">${money(tt.pocketed)}</div></div>
+        <div class="tile"><div class="t-label">Total value</div><div class="t-val">${money(tt.bankroll_wallet+tt.cashout_wallet)}</div></div>
+      </div>
+      <div class="bk-actions">
+        <button class="btn" id="bk-cage">🏦 Cage cash-out</button>
+        <button class="btn" id="bk-switch2">📍 Switch casino</button>
+      </div>
+      <button class="btn danger" style="width:100%;margin-top:10px;" id="bk-close">End bankroll</button>
+    </div>${stakesHtml}`;
+    document.getElementById('bk-add').addEventListener('click',()=>openAddFundsSheet(t));
+    document.getElementById('bk-stakeout').addEventListener('click',()=>openStakeOutSheet(t));
+    document.getElementById('bk-aside').addEventListener('click',()=>openMoveSheet(t,tt,'aside'));
+    document.getElementById('bk-returnall').addEventListener('click',()=>openReturnAllSheet(t,tt));
+    document.getElementById('bk-cage').addEventListener('click',()=>openCageSheet(t,tt));
+    document.getElementById('bk-switch').addEventListener('click',()=>openSwitchCasinoSheet(t));
+    document.getElementById('bk-switch2').addEventListener('click',()=>openSwitchCasinoSheet(t));
+    body.querySelectorAll('[data-repay]').forEach(btn=>{const k=stakes.find(x=>x.id===btn.dataset.repay);
+      if(k)btn.addEventListener('click',()=>openRepaySheet(k));});
     document.getElementById('bk-close').addEventListener('click',async()=>{
-      if(!await confirmDialog('End “'+t.name+'”? Sessions stay logged; the bankroll banner just goes away.',{confirmLabel:'End trip',danger:true}))return;
+      if(!await confirmDialog('End “'+t.name+'”? Sessions stay logged and your pocketed cash is kept — this just closes the active bankroll so you can start fresh.',{confirmLabel:'End bankroll',danger:true}))return;
       afterWrite(await api('ct-write',{action:'close-trip',id:t.id}));
     });
   }else{
-    body.innerHTML=`<div class="empty">No active trip.</div>
-      <div class="card"><div style="font-weight:700;margin-bottom:4px;">Start a trip</div>
-      <div class="muted" style="font-size:12px;">Set a bankroll and every buy-in/cash-out today counts against it.</div>
-      <label class="field">Trip name</label><input id="bk-name" placeholder="Vegas — August">
-      <label class="field">Casino (optional)</label>${casinoSelect('bk-casino','')}
-      <label class="field">Starting bankroll</label>
+    body.innerHTML=`<div class="empty">No active bankroll.</div>
+      <div class="card"><div style="font-weight:700;margin-bottom:4px;">Start a bankroll</div>
+      <div class="muted" style="font-size:12px;">The cash you bring. Buy-ins subtract and cash-outs add; keep it going across casinos and top it up when it runs low.</div>
+      <label class="field">Name</label><input id="bk-name" placeholder="Vegas — August">
+      <label class="field">Starting casino (optional)</label>${casinoSelect('bk-casino','')}
+      <label class="field">Starting amount</label>
       <div class="money-input"><span class="dollar">$</span><input id="bk-roll" inputmode="decimal" placeholder="1000"></div>
-      <button class="btn primary btn-lg" style="margin-top:16px;" id="bk-start">Start trip</button></div>`;
+      <button class="btn primary btn-lg" style="margin-top:16px;" id="bk-start">Start bankroll</button></div>`;
     wireCasinoAdd('bk-casino');
     document.getElementById('bk-start').addEventListener('click',async()=>{
-      afterWrite(await api('ct-write',{action:'save-trip',name:document.getElementById('bk-name').value.trim()||'Trip',
+      afterWrite(await api('ct-write',{action:'save-trip',name:document.getElementById('bk-name').value.trim()||'Bankroll',
         casino:document.getElementById('bk-casino').value.trim()||null,starting_bankroll:document.getElementById('bk-roll').value||0,
         start_date:state.today}));
     });
   }
+}
+// ── Bankroll action sheets ──
+function openAddFundsSheet(t){
+  openSheet('Add funds',`
+    <div class="muted" style="font-size:12px;margin-bottom:6px;">Top up the Bankroll wallet (an ATM run, more cash from home…).</div>
+    <label class="field">Amount to add</label>
+    <div class="money-input"><span class="dollar">$</span><input id="af-amt" inputmode="decimal" placeholder="200"></div>
+    <div class="sheet-actions"><button class="btn" data-close-sheet>Cancel</button>
+      <button class="btn primary" id="af-go">Add to bankroll</button></div>
+  `,()=>{const amt=document.getElementById('af-amt');amt.focus();
+    document.getElementById('af-go').addEventListener('click',async()=>{
+      if(num(amt.value)<=0)return;
+      afterWrite(await api('ct-write',{action:'bankroll-topup',trip_id:t.id,amount:amt.value}));});
+  });
+}
+function openStakeOutSheet(t){
+  const people=(state.household||[]).map(h=>h.name).filter(Boolean);
+  let person=people[0]||'';
+  openSheet('Stake out',`
+    <div class="muted" style="font-size:12px;margin-bottom:6px;">Front cash to someone from the Bankroll wallet. Tap “Paid back” later when they return it.</div>
+    <label class="field">Who</label>
+    <div class="person-chips" id="so-people">${people.map(p=>`<button type="button" class="person-chip${p===person?' sel':''}" data-p="${esc(p)}">${esc(p)}</button>`).join('')}</div>
+    <input id="so-person" placeholder="Name" value="${esc(person)}" autocomplete="off">
+    <label class="field">Amount</label>
+    <div class="money-input"><span class="dollar">$</span><input id="so-amt" inputmode="decimal" placeholder="100"></div>
+    <div class="sheet-actions"><button class="btn" data-close-sheet>Cancel</button>
+      <button class="btn primary" id="so-go">Stake out</button></div>
+  `,()=>{const pin=document.getElementById('so-person'),amt=document.getElementById('so-amt');
+    document.querySelectorAll('#so-people .person-chip').forEach(c=>c.addEventListener('click',()=>{
+      pin.value=c.dataset.p;document.querySelectorAll('#so-people .person-chip').forEach(x=>x.classList.toggle('sel',x===c));}));
+    (people.length?amt:pin).focus();
+    document.getElementById('so-go').addEventListener('click',async()=>{
+      if(num(amt.value)<=0||!pin.value.trim())return;
+      afterWrite(await api('ct-write',{action:'save-stake',person:pin.value.trim(),stake_amount:amt.value,casino:t.casino||null}));});
+  });
+}
+function openRepaySheet(k){
+  const out=num(k.stake_amount)-num(k.returned);
+  openSheet('Paid back',`
+    <div class="muted" style="font-size:12px;margin-bottom:6px;">${esc(k.person||'Player')} owes ${money(out)}. Returns go back into the Bankroll wallet.</div>
+    <label class="field">Amount returned now</label>
+    <div class="money-input"><span class="dollar">$</span><input id="rp-amt" inputmode="decimal" value="${out.toFixed(2)}"></div>
+    <div class="sheet-actions"><button class="btn" data-close-sheet>Cancel</button>
+      <button class="btn primary" id="rp-go">Return to bankroll</button></div>
+  `,()=>{const amt=document.getElementById('rp-amt');amt.focus();amt.select&&amt.select();
+    document.getElementById('rp-go').addEventListener('click',async()=>{
+      const pay=num(amt.value);if(pay<=0)return;
+      afterWrite(await api('ct-write',{action:'settle-stake',id:k.id,returned:num(k.returned)+pay}));});
+  });
+}
+function openMoveSheet(t,tt,dir){ // dir 'aside' = Bankroll→Cash-Out
+  const max=dir==='aside'?tt.bankroll_wallet:tt.cashout_wallet;
+  openSheet(dir==='aside'?'Set aside':'Return to bankroll',`
+    <div class="muted" style="font-size:12px;margin-bottom:6px;">${dir==='aside'?'Pocket winnings into the Cash-Out wallet so you won’t re-bet them.':'Move tickets/chips back into the playable Bankroll wallet.'}</div>
+    <label class="field">Amount</label>
+    <div class="money-input"><span class="dollar">$</span><input id="mv-amt" inputmode="decimal" placeholder="0"></div>
+    <div class="sheet-actions"><button class="btn" data-close-sheet>Cancel</button>
+      <button class="btn primary" id="mv-go">${dir==='aside'?'Set aside':'Return'}</button></div>
+  `,()=>{const amt=document.getElementById('mv-amt');amt.focus();
+    document.getElementById('mv-go').addEventListener('click',async()=>{
+      if(num(amt.value)<=0)return;
+      afterWrite(await api('ct-write',{action:'bankroll-move',trip_id:t.id,to:dir==='aside'?'cashout':'bankroll',amount:amt.value}));});
+  });
+}
+function openReturnAllSheet(t,tt){
+  const amt=tt.cashout_wallet;
+  openSheet('Return all to Bankroll',`
+    <div class="muted" style="font-size:13px;">Move the entire Cash-Out wallet (${money(amt)}) back into the Bankroll wallet to play with.</div>
+    <div class="sheet-actions"><button class="btn" data-close-sheet>Cancel</button>
+      <button class="btn primary" id="ra-go">Return ${money(amt)}</button></div>
+  `,()=>{document.getElementById('ra-go').addEventListener('click',async()=>{
+      if(amt<=0.001)return;
+      afterWrite(await api('ct-write',{action:'bankroll-move',trip_id:t.id,to:'bankroll',amount:amt}));});
+  });
+}
+function openCageSheet(t,tt){
+  openSheet('Cage cash-out',`
+    <div class="muted" style="font-size:12px;margin-bottom:8px;">End of a casino. Enter the cash you pocketed (kept out, usually the sub-$100 bills). The rest of your Cash-Out wallet rolls into Bankroll; your $100-bill cash stays as Bankroll for the next casino.</div>
+    <div class="tile-grid" style="margin-bottom:6px;">
+      <div class="tile"><div class="t-label">Bankroll now</div><div class="t-val">${money(tt.bankroll_wallet)}</div></div>
+      <div class="tile"><div class="t-label">Cash-Out now</div><div class="t-val">${money(tt.cashout_wallet)}</div></div>
+    </div>
+    <label class="field">Pocketed from Bankroll cash</label>
+    <div class="money-input"><span class="dollar">$</span><input id="cg-pb" inputmode="decimal" placeholder="0"></div>
+    <label class="field">Pocketed from Cash-Out (tickets/chips)</label>
+    <div class="money-input"><span class="dollar">$</span><input id="cg-pc" inputmode="decimal" placeholder="0"></div>
+    <div class="mult-preview">To your pocket<b id="cg-tot">$0.00</b></div>
+    <div class="muted" id="cg-note" style="font-size:11px;margin-top:4px;"></div>
+    <div class="sheet-actions"><button class="btn" data-close-sheet>Cancel</button>
+      <button class="btn primary" id="cg-go">Cash out</button></div>
+  `,()=>{const pb=document.getElementById('cg-pb'),pc=document.getElementById('cg-pc'),tot=document.getElementById('cg-tot'),note=document.getElementById('cg-note');
+    applyCents(pb,true);applyCents(pc,true);
+    const recalc=()=>{let a=num(pb.value),c=Math.min(num(pc.value),tt.cashout_wallet);
+      tot.textContent=money(a+c);
+      const moved=Math.max(0,tt.cashout_wallet-c);
+      note.textContent=`Cash-Out → Bankroll: ${money(moved)} · Bankroll after: ${money(tt.bankroll_wallet-a+moved)}`;};
+    pb.addEventListener('input',recalc);pc.addEventListener('input',recalc);pb.focus();recalc();
+    document.getElementById('cg-go').addEventListener('click',async()=>{
+      const pbv=num(pb.value),pcv=Math.min(num(pc.value),tt.cashout_wallet);
+      const moved=Math.max(0,tt.cashout_wallet-pcv);
+      afterWrite(await api('ct-write',{action:'bankroll-cage',trip_id:t.id,pocket_bankroll:pbv,pocket_cashout:pcv,moved_c2b:moved}));});
+  });
+}
+function openSwitchCasinoSheet(t){
+  openSheet('Switch casino',`
+    <div class="muted" style="font-size:12px;margin-bottom:6px;">Carry this bankroll to another casino. Nothing is cashed out — do a Cage cash-out first if you want to pocket winnings.</div>
+    <label class="field">Now playing at</label>${casinoSelect('sc-casino',t.casino||'')}
+    <div class="sheet-actions"><button class="btn" data-close-sheet>Cancel</button>
+      <button class="btn primary" id="sc-go">Switch</button></div>
+  `,()=>{wireCasinoAdd('sc-casino');
+    document.getElementById('sc-go').addEventListener('click',async()=>{
+      afterWrite(await api('ct-write',{action:'switch-casino',trip_id:t.id,casino:document.getElementById('sc-casino').value.trim()||null}));});
+  });
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -4283,9 +4476,28 @@ function mockBootstrap(today){
     .map(s=>({...s,ct_buyins:s.buyins,ct_bonuses:s.bonuses}));
   let active_trip_totals=null;
   if(active_trip){const st=active_trip.started_at||'';
-    const ts=mockDB.sessions.filter(s=>!st||(s.started_at||'')>=st);
-    const buyins=ts.reduce((x,s)=>x+num(s.buy_in_total),0),cashouts=ts.reduce((x,s)=>x+num(s.cash_out),0);
-    active_trip_totals={buyins,cashouts,net:cashouts-buyins,remaining:num(active_trip.starting_bankroll)-buyins+cashouts};}
+    const inWin=iso=>!st||(String(iso||'')>=st);
+    const ts=mockDB.sessions.filter(s=>inWin(s.started_at));
+    const buyins=ts.reduce((x,s)=>x+num(s.buy_in_total),0);
+    const coBank=ts.filter(s=>s.cashout_dest!=='cashout').reduce((x,s)=>x+num(s.cash_out),0);
+    const coStash=ts.filter(s=>s.cashout_dest==='cashout').reduce((x,s)=>x+num(s.cash_out),0);
+    const cashouts=coBank+coStash;
+    // Outstanding staked money (fronted to wife/kid etc.) is OUT of the bankroll until returned:
+    // exposure per stake = stake_amount − returned (null → full amount still out).
+    const ks=(mockDB.stakes||[]).filter(k=>inWin(k.started_at));
+    const stakesOut=ks.reduce((x,k)=>x+(num(k.stake_amount)-num(k.returned)),0);
+    // Manual ledger for this bankroll: top-ups, wallet moves, and cage cash-outs.
+    let topups=0,moveB2C=0,moveC2B=0,pocketB=0,pocketC=0,cageMovedC2B=0;
+    (mockDB.bankroll_events||[]).filter(e=>e&&e.trip_id===active_trip.id).forEach(e=>{
+      if(e.type==='topup')topups+=num(e.amount);
+      else if(e.type==='move'){if(e.to==='cashout')moveB2C+=num(e.amount);else moveC2B+=num(e.amount);}
+      else if(e.type==='cage'){pocketB+=num(e.pocket_bankroll);pocketC+=num(e.pocket_cashout);cageMovedC2B+=num(e.moved_c2b);}
+    });
+    const bankroll_wallet=num(active_trip.starting_bankroll)+topups-buyins+coBank+moveC2B-moveB2C+cageMovedC2B-pocketB-stakesOut;
+    const cashout_wallet=coStash+moveB2C-moveC2B-pocketC-cageMovedC2B;
+    const pocketed=pocketB+pocketC;
+    active_trip_totals={buyins,cashouts,net:cashouts-buyins,remaining:bankroll_wallet,
+      bankroll_wallet,cashout_wallet,pocketed,stakes_out:stakesOut,added:topups};}
   // Last 6 DISTINCT games played (by game_name), newest first.
   const recent_games=[];const seenGame=new Set();
   mockDB.sessions.slice().sort((a,b)=>String(b.started_at||'').localeCompare(String(a.started_at||''))).forEach(s=>{
@@ -4297,7 +4509,8 @@ function mockBootstrap(today){
   return {today,games,active_trip,active_trip_totals,sessions,carryover_open,stakes:(mockDB.stakes||[]).slice(),
     comps:(mockDB.comps||[]).slice(),comp_casinos:(mockDB.comp_casinos||[]).slice(),recent_games,theme_casino,
     hitlist:(mockDB.hitlist||[]).slice(),bet_profiles:(mockDB.bet_profiles||[]).filter(p=>!p.archived).slice(),
-    household:(mockDB.household||[]).slice().sort((a,b)=>a.sort_order-b.sort_order)};
+    household:(mockDB.household||[]).slice().sort((a,b)=>a.sort_order-b.sort_order),
+    bankroll_events:(mockDB.bankroll_events||[]).slice()};
 }
 function mockRecompute(s){s.buy_in_total=s.buyins.reduce((x,b)=>x+num(b.amount),0);}
 function mockId(p){return p+Math.random().toString(36).slice(2,8);}
@@ -4330,12 +4543,13 @@ function mockWrite(b){
       if('ladder_lock' in b)s.ladder_lock=b.ladder_lock==null?null:Math.max(0,Math.round(num(b.ladder_lock)));
       if('bet_profile' in b)s.bet_profile=b.bet_profile||null;
       if('cash_out' in b)s.cash_out=b.cash_out===''||b.cash_out==null?null:num(b.cash_out);
+      if('cashout_dest' in b)s.cashout_dest=b.cashout_dest==='cashout'?'cashout':'bankroll';
     }else{
       if(b.client_key&&mockDB.sessions.some(s=>s.client_key===b.client_key))return; // idempotent
       const s={id:mockId('s'),account_id:'me',client_key:b.client_key||null,trip_id:b.trip_id||null,game_id:b.game_id||null,game_name:b.game_name||'Untitled',
       category:b.category||'slot',casino:b.casino||null,denom:b.denom?num(b.denom):null,bet_size:b.bet_size?num(b.bet_size):null,
       bet_profile:b.bet_profile||null,opening_buyin:b.buy_in?num(b.buy_in):null,
-      notes:null,strategy:b.strategy??null,craps_small:b.craps_small===true,craps_all:b.craps_all===true,craps_tall:b.craps_tall===true,buy_in_total:0,cash_out:'cash_out' in b?(b.cash_out?num(b.cash_out):null):null,session_date:b.session_date||todayLocal(),
+      notes:null,strategy:b.strategy??null,craps_small:b.craps_small===true,craps_all:b.craps_all===true,craps_tall:b.craps_tall===true,buy_in_total:0,cash_out:'cash_out' in b?(b.cash_out?num(b.cash_out):null):null,cashout_dest:b.cashout_dest==='cashout'?'cashout':'bankroll',session_date:b.session_date||todayLocal(),
       started_at:new Date().toISOString(),buyins:[],bonuses:[]};
       if(b.buy_in){s.buyins.push({id:mockId('b'),session_id:s.id,amount:num(b.buy_in)});mockRecompute(s);}
       mockDB.sessions.push(s);}
@@ -4358,6 +4572,18 @@ function mockWrite(b){
   else if(a==='save-trip'){if(b.id){const t=mockDB.trips.find(x=>x.id===b.id);if(t)Object.assign(t,{name:b.name,casino:b.casino,starting_bankroll:num(b.starting_bankroll)});}
     else mockDB.trips.push({id:mockId('t'),name:b.name,casino:b.casino,starting_bankroll:num(b.starting_bankroll),start_date:b.start_date||todayLocal(),started_at:new Date().toISOString(),ended_at:null});}
   else if(a==='close-trip'){const t=mockDB.trips.find(x=>x.id===b.id);if(t)t.ended_at=new Date().toISOString();}
+  // ── Bankroll ledger (one active trip = one bankroll) ──
+  else if(a==='bankroll-topup'){const t=mockDB.trips.find(x=>x.id===b.trip_id&&!x.ended_at);if(t&&num(b.amount)>0){
+    (mockDB.bankroll_events=mockDB.bankroll_events||[]).push({id:mockId('be'),trip_id:t.id,type:'topup',amount:num(b.amount),note:b.note||null,casino:t.casino||null,created_at:new Date().toISOString()});}}
+  else if(a==='bankroll-move'){const t=mockDB.trips.find(x=>x.id===b.trip_id&&!x.ended_at);const to=b.to==='cashout'?'cashout':'bankroll';
+    if(t&&num(b.amount)>0){(mockDB.bankroll_events=mockDB.bankroll_events||[]).push({id:mockId('be'),trip_id:t.id,type:'move',to,from:to==='cashout'?'bankroll':'cashout',amount:num(b.amount),note:b.note||null,casino:t.casino||null,created_at:new Date().toISOString()});}}
+  else if(a==='bankroll-cage'){const t=mockDB.trips.find(x=>x.id===b.trip_id&&!x.ended_at);
+    if(t){(mockDB.bankroll_events=mockDB.bankroll_events||[]).push({id:mockId('be'),trip_id:t.id,type:'cage',
+      pocket_bankroll:Math.max(0,num(b.pocket_bankroll)),pocket_cashout:Math.max(0,num(b.pocket_cashout)),moved_c2b:Math.max(0,num(b.moved_c2b)),
+      casino:t.casino||null,note:b.note||null,created_at:new Date().toISOString()});}}
+  else if(a==='switch-casino'){const t=mockDB.trips.find(x=>x.id===b.trip_id&&!x.ended_at);
+    if(t){const from=t.casino||null;t.casino=b.casino||null;
+      (mockDB.bankroll_events=mockDB.bankroll_events||[]).push({id:mockId('be'),trip_id:t.id,type:'switch',from,casino:t.casino,created_at:new Date().toISOString()});}}
   else if(a==='save-stake'){const f={person:(b.person||'').trim()||'Player',casino:b.casino||null,stake_amount:b.stake_amount?num(b.stake_amount):0,notes:b.notes??null};
     if(b.id){const k=(mockDB.stakes||[]).find(x=>x.id===b.id);if(k){Object.assign(k,f);if('returned' in b){k.returned=(b.returned===''||b.returned==null)?null:num(b.returned);k.ended_at=k.returned==null?null:new Date().toISOString();}}}
     else{const k={id:mockId('k'),account_id:'me',...f,returned:null,started_at:new Date().toISOString(),ended_at:null};
