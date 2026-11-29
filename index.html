@@ -473,6 +473,50 @@
   .mult-preview b{font-size:26px;color:var(--gold);display:block;font-weight:800;}
   .sheet-actions{display:flex;gap:10px;margin-top:20px;}
 
+  /* ── Session Planner ────────────────────────────────────── */
+  .pl-intro{font-size:12.5px;line-height:1.5;color:var(--muted);margin-bottom:14px;}
+  .pl-intro b{color:var(--text);}
+  .pl-math{margin:10px 0 2px;border:1px solid var(--border);border-radius:12px;background:var(--panel2);overflow:hidden;}
+  .pl-math>summary{list-style:none;cursor:pointer;padding:10px 13px;font-size:12px;font-weight:700;color:var(--gold-dim);
+    display:flex;align-items:center;gap:7px;}
+  .pl-math>summary::-webkit-details-marker{display:none;}
+  .pl-math>summary::before{content:"▸";transition:transform .15s;}
+  .pl-math[open]>summary::before{transform:rotate(90deg);}
+  .pl-math .pl-math-in{padding:0 13px 12px;font-size:11.5px;line-height:1.55;color:var(--muted);}
+  .pl-math .pl-math-in code{background:var(--panel);padding:1px 5px;border-radius:5px;font-size:11px;}
+  .pl-math table{width:100%;border-collapse:collapse;margin:6px 0 2px;font-variant-numeric:tabular-nums;}
+  .pl-math td{padding:2px 0;}.pl-math td:last-child{text-align:right;color:var(--text);}
+  .pl-steps{display:flex;align-items:center;gap:0;margin:4px 0 2px;}
+  .pl-step{flex:0 0 auto;width:38px;height:38px;border-radius:10px;border:1px solid var(--border);background:var(--panel2);
+    color:var(--text);font-size:19px;font-weight:800;line-height:1;display:flex;align-items:center;justify-content:center;}
+  .pl-step:active{transform:scale(.94);}
+  .pl-step.minus{color:var(--loss);}.pl-step.plus{color:var(--win);}
+  .pl-steps input{flex:1 1 auto;text-align:center;margin:0 8px;font-size:20px;font-weight:800;padding:8px;}
+  .pl-result{margin-top:16px;border:1px solid var(--gold-dim);border-radius:16px;background:var(--panel2);
+    padding:16px 15px;box-shadow:var(--shadow);}
+  .pl-res-label{font-size:11px;letter-spacing:.6px;text-transform:uppercase;color:var(--muted);}
+  .pl-res-big{font-size:40px;font-weight:800;color:var(--gold);line-height:1.05;margin:3px 0 2px;font-variant-numeric:tabular-nums;}
+  .pl-res-sub{font-size:12.5px;color:var(--muted);line-height:1.45;}
+  .pl-res-sub b{color:var(--text);}
+  .pl-chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:11px;}
+  .pl-chip{padding:7px 11px;border-radius:999px;border:1px solid var(--border);background:var(--panel);
+    font-size:12px;font-weight:700;color:var(--text);cursor:pointer;font-variant-numeric:tabular-nums;}
+  .pl-chip.sel{background:var(--gold);color:var(--on-gold);border-color:var(--gold-dim);}
+  .pl-facts{display:flex;gap:9px;margin-top:14px;}
+  .pl-fact{flex:1;background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:10px 11px;}
+  .pl-fact .f-l{font-size:10.5px;letter-spacing:.3px;color:var(--muted);text-transform:uppercase;}
+  .pl-fact .f-v{font-size:17px;font-weight:800;margin-top:3px;font-variant-numeric:tabular-nums;}
+  .pl-fact .f-note{font-size:10.5px;color:var(--faint);margin-top:2px;}
+  .pl-surv{margin-top:16px;}
+  .pl-surv-h{font-size:12px;font-weight:700;color:var(--text);margin-bottom:9px;}
+  .pl-bar{display:flex;align-items:center;gap:9px;margin:7px 0;font-size:11.5px;}
+  .pl-bar .b-lab{flex:0 0 76px;color:var(--muted);}
+  .pl-bar .b-track{flex:1 1 auto;height:16px;border-radius:8px;background:var(--panel);overflow:hidden;border:1px solid var(--border);}
+  .pl-bar .b-fill{height:100%;background:linear-gradient(90deg,var(--gold-dim),var(--gold));border-radius:8px 0 0 8px;transition:width .35s ease;}
+  .pl-bar .b-pct{flex:0 0 42px;text-align:right;font-weight:800;color:var(--text);font-variant-numeric:tabular-nums;}
+  .pl-calc{opacity:.5;}
+  .pl-adv label.field{margin-top:10px;}
+
   /* ── Bottom nav ─────────────────────────────────────────── */
   #nav{flex:0 0 auto;z-index:50;display:flex;justify-content:center;
     background:rgba(13,20,17,.92);backdrop-filter:blur(12px);border-top:1px solid var(--border);
@@ -826,6 +870,7 @@
     <div id="games-body"></div>
     <button class="btn primary btn-lg" style="margin-top:14px;" data-add-game>+ Add a game</button>
     <button class="btn btn-lg" style="margin-top:8px;" data-bet-tables>⚔️ Attack Ladders</button>
+    <button class="btn btn-lg" style="margin-top:8px;" data-planner>🎯 Session Planner</button>
   </div>
 
   <!-- ── HIT LIST ──────────────────────────────────────────── -->
@@ -890,7 +935,7 @@
 //  Supabase Auth (email/password) identity; Supabase Edge Functions
 //  (ct-whoami / ct-data / ct-write / ct-scan-ticket) scoped per user by JWT.
 // ═══════════════════════════════════════════════════════════════════════════
-const APP_VERSION='0.9.86';
+const APP_VERSION='0.9.87';
 document.getElementById('version-tag').textContent='v'+APP_VERSION;
 
 // ── Crash reporter ─────────────────────────────────────────────────────────
@@ -2300,6 +2345,7 @@ document.addEventListener('click',e=>{
   if(e.target.closest('[data-close-sheet]'))closeSheet();
   else if(e.target.closest('[data-add-game]'))openGameSheet();
   else if(e.target.closest('[data-bet-tables]'))openBetTablesSheet();
+  else if(e.target.closest('[data-planner]'))openPlannerSheet();
   else if(e.target.closest('[data-copy-jackpots]'))copyJackpots(lastJackpots);
 });
 
@@ -4274,6 +4320,204 @@ function openBetTablesSheet(){
       const r=await api('ct-write',{action:'delete-bet-profile',id:p.id});
       if(r&&r.ok){applyBootstrap(r.bootstrap);cacheState();renderGames();openBetTablesSheet();}
       else toast((r&&r.error)||'Couldn’t delete.');}));
+  });
+}
+
+// ── Session Planner ──────────────────────────────────────────────────────────
+// Turns the "Reel Lucky" theory (two TypeScript files behind the video) into a
+// pre-trip calculator. The whole premise rests on independence-proof.ts: slot
+// spins come from a seeded Mersenne Twister with NO memory, so "hot/cold" is just
+// variance and the only levers you actually control are your BET SIZE and your TIME.
+// Given that, bankroll-survival.ts shows — by Monte Carlo — how long a budget lasts.
+// We embed both: the MT19937 PRNG (the same family real machines use) drives the
+// exact 9-tier ~90.7% RTP high-volatility payout model from the video. A fixed seed
+// makes every recommendation reproducible instead of jittering between taps.
+//
+// Key facts from the model: survival-to-plan depends ONLY on the bankroll:bet ratio
+// and the number of spins (the sim scales linearly in bet), and 600 spins ≈ 1 hour.
+const PL_PAYOUTS=[[0.58,0],[0.76,0.3],[0.87,0.8],[0.93,1.5],[0.965,3],[0.985,8],[0.995,15],[0.999,40],[1.0,100]];
+const PL_RTP=0.907, PL_EDGE=1-PL_RTP;          // house keeps ~9.3% of every dollar bet
+let PL_SPH=600;                                 // spins per hour (video: 600 ≈ 1h), user-tunable
+const PL_CONF={last:0.85, bal:0.65, big:0.45};  // target chance of lasting the FULL planned time
+// Compact MT19937 (Matsumoto & Nishimura 1998) — the independence-proof.ts generator.
+function PLMersenne(seed){
+  const mt=new Uint32Array(624);let mti=625;
+  mt[0]=seed>>>0;
+  for(let i=1;i<624;i++){const s=mt[i-1]^(mt[i-1]>>>30);
+    mt[i]=((((s&0xffff0000)>>>16)*1812433253)<<16)+((s&0x0000ffff)*1812433253)+i>>>0;}
+  this.u32=function(){let y;if(mti>=624){let k;const mag=[0,0x9908b0df];
+    for(k=0;k<227;k++){y=(mt[k]&0x80000000)|(mt[k+1]&0x7fffffff);mt[k]=mt[k+397]^(y>>>1)^mag[y&1];}
+    for(;k<623;k++){y=(mt[k]&0x80000000)|(mt[k+1]&0x7fffffff);mt[k]=mt[k-227]^(y>>>1)^mag[y&1];}
+    y=(mt[623]&0x80000000)|(mt[0]&0x7fffffff);mt[623]=mt[396]^(y>>>1)^mag[y&1];mti=0;}
+    y=mt[mti++];y^=y>>>11;y^=(y<<7)&0x9d2c5680;y^=(y<<15)&0xefc60000;y^=y>>>18;return y>>>0;};
+  this.random=function(){return this.u32()*(1/4294967296);};
+}
+// One session at bet = 1 unit; `units` = bankroll:bet ratio. Returns spins survived + ending balance.
+function plSim(units,maxSpins,mt){
+  let b=units,spins=maxSpins;
+  for(let s=0;s<maxSpins;s++){
+    if(b<1){spins=s;break;}
+    b-=1;const r=mt.random();
+    for(let i=0;i<PL_PAYOUTS.length;i++){if(r<PL_PAYOUTS[i][0]){b+=PL_PAYOUTS[i][1];break;}}
+  }
+  return {spins,bal:b<0?0:b};
+}
+// Monte Carlo at a given ratio/time. cps = survival at ¼/½/¾/full of planned spins;
+// p10/p50/p90 = ending-balance percentiles (in bet-units). Fixed seed ⇒ stable output.
+function plRun(ratio,spins,N){
+  const mt=new PLMersenne(0x9e3779b9),surv=new Float64Array(N),bal=new Float64Array(N);
+  for(let i=0;i<N;i++){const r=plSim(ratio,spins,mt);surv[i]=r.spins;bal[i]=r.bal;}
+  const cps=[0.25,0.5,0.75,1].map(f=>{const need=Math.max(1,Math.round(spins*f));
+    let c=0;for(let i=0;i<N;i++)if(surv[i]>=need)c++;return c/N;});
+  bal.sort();const q=p=>bal[Math.min(N-1,Math.floor(p*N))];
+  return {cps,full:cps[3],p10:q(0.1),p50:q(0.5),p90:q(0.9)};
+}
+// Smallest bankroll:bet ratio whose chance of lasting all `spins` meets `target`.
+function plNeededRatio(spins,target){
+  let lo=8,hi=1000;
+  for(let it=0;it<10;it++){const mid=(lo+hi)/2;
+    if(plRun(mid,spins,900).full>=target)hi=mid;else lo=mid;}
+  return hi;
+}
+// Snap a computed max bet DOWN to a bet a real machine would offer (smaller = safer ratio).
+const PL_BETS=[0.01,0.02,0.03,0.05,0.08,0.1,0.15,0.2,0.25,0.3,0.4,0.5,0.6,0.75,0.8,1,1.25,1.5,1.6,2,2.5,3,3.75,4,5,6,7.5,8,10,12,15,20,25,30,40,50,75,100,150,200,250,500];
+function plSnapBet(v){if(v<=0)return 0;let best=PL_BETS[0];for(const s of PL_BETS){if(s<=v+1e-9)best=s;else break;}return best;}
+function plHoursLabel(h){h=Math.round(h*10)/10;return (Number.isInteger(h)?h:h.toFixed(1))+'h';}
+
+let plState=null; // {mode:'budget'|'bet', hours, bet, budget, conf}
+function openPlannerSheet(){
+  const tt=state.active_trip_totals;
+  const roll=(tt&&tt.bankroll_wallet>0)?Math.round(tt.bankroll_wallet):400;
+  plState={mode:'needBet', hours:2, bet:2, budget:roll, conf:'bal'};
+  openSheet('Session Planner',`
+    <div class="pl-intro">Slot spins come from a no-memory RNG — <b>there is no hot or cold</b>, only variance. The two things you truly control are your <b>bet size</b> and your <b>time on the machine</b>. This plans around that: it Monte-Carlos the video's ~90.7% high-volatility model to size one against the other.</div>
+    <details class="pl-math"><summary>How it works &amp; the math</summary><div class="pl-math-in">
+      Per spin the model pays (<code>roll &lt; threshold → multiplier</code>):
+      <table><tbody>
+        <tr><td>58% dead spin</td><td>0×</td></tr><tr><td>18%</td><td>0.3×</td></tr>
+        <tr><td>11%</td><td>0.8×</td></tr><tr><td>6%</td><td>1.5×</td></tr>
+        <tr><td>3.5%</td><td>3×</td></tr><tr><td>2%</td><td>8×</td></tr>
+        <tr><td>1%</td><td>15×</td></tr><tr><td>0.4%</td><td>40×</td></tr><tr><td>0.1% jackpot</td><td>100×</td></tr>
+      </tbody></table>
+      Expected return = <b>90.7%</b>, so the house keeps <b>~9.3%</b> of everything you bet. Survival depends only on your <b>bankroll ÷ bet</b> ratio and your spin count; <code>${PL_SPH} spins ≈ 1 hour</code>. A seeded Mersenne Twister (the PRNG family real machines use) makes results reproducible.
+    </div></details>
+
+    <div class="seg" id="pl-mode" style="margin-top:4px;">
+      <button data-mode="needBet">💵 Budget → bet</button>
+      <button data-mode="needBudget">🎰 Bet → budget</button>
+    </div>
+
+    <label class="field">Time on the machine</label>
+    <div class="pl-steps">
+      <button class="pl-step minus" id="pl-h-minus" type="button">−</button>
+      <input id="pl-hours" inputmode="decimal" value="2">
+      <button class="pl-step plus" id="pl-h-plus" type="button">+</button>
+    </div>
+    <div class="pl-res-sub" id="pl-hours-note" style="text-align:center;"></div>
+
+    <div id="pl-input-a"></div>
+
+    <label class="field">How do you want to play it?</label>
+    <div class="seg" id="pl-conf">
+      <button data-conf="last">Make it last</button>
+      <button data-conf="bal">Balanced</button>
+      <button data-conf="big">Swing big</button>
+    </div>
+
+    <div id="pl-result"></div>
+
+    <details class="pl-math pl-adv" style="margin-top:14px;"><summary>Advanced</summary><div class="pl-math-in">
+      <label class="field" style="margin-top:0;">Spins per hour</label>
+      <input id="pl-sph" inputmode="numeric" value="${PL_SPH}">
+      <div class="pl-res-sub" style="margin-top:6px;">Faster play burns the bankroll quicker. 600 is the video's assumption; hand-pay hunters run slower (~400), fast players faster (~800).</div>
+    </div></details>
+  `,()=>{
+    const $=id=>document.getElementById(id);
+    const paintSeg=(wrap,key,val)=>wrap.querySelectorAll('button').forEach(b=>b.classList.toggle('sel',b.dataset[key]===val));
+    function renderInputA(){
+      const host=$('pl-input-a');
+      if(plState.mode==='needBet'){
+        host.innerHTML=`<label class="field">Budget for this machine</label>
+          <div class="money-input"><span class="dollar">$</span><input id="pl-budget" inputmode="decimal" value="${plState.budget}"></div>`;
+        const inp=$('pl-budget');applyCents&&applyCents(inp,false);
+        inp.addEventListener('input',()=>{plState.budget=num(inp.value);schedule();});
+      }else{
+        host.innerHTML=`<label class="field">Bet per spin</label>
+          <div class="money-input"><span class="dollar">$</span><input id="pl-bet" inputmode="decimal" value="${plState.bet}"></div>`;
+        const inp=$('pl-bet');
+        inp.addEventListener('input',()=>{plState.bet=num(inp.value);schedule();});
+      }
+    }
+    let timer=null;
+    function schedule(){const r=$('pl-result');if(r)r.classList.add('pl-calc');clearTimeout(timer);timer=setTimeout(compute,260);}
+    function compute(){
+      const host=$('pl-result');if(!host)return;
+      const spins=Math.max(1,Math.round(plState.hours*PL_SPH));
+      const target=PL_CONF[plState.conf];
+      const need=plNeededRatio(spins,target);
+      let bet,budget,ratio;
+      if(plState.mode==='needBudget'){
+        // You set the bet → we size the bankroll to bring.
+        bet=plState.bet; if(!(bet>0)){host.innerHTML='<div class="pl-res-sub" style="margin-top:14px;">Enter a bet per spin above.</div>';return;}
+        ratio=need; budget=bet*ratio;
+      }else{
+        // You set the budget → we size the bet (snapped down to a real machine bet).
+        budget=plState.budget; if(!(budget>0)){host.innerHTML='<div class="pl-res-sub" style="margin-top:14px;">Enter a budget above.</div>';return;}
+        bet=plSnapBet(budget/need);
+        if(bet<=0){host.innerHTML='<div class="pl-res-sub" style="margin-top:14px;">That budget is too small for even the lowest bet over this long — shorten the time or bring more.</div>';return;}
+        ratio=budget/bet;
+      }
+      const run=plRun(ratio,spins,2600);
+      const handle=bet*spins, theo=handle*PL_EDGE;
+      const isBudget=plState.mode==='needBudget';
+      const big=isBudget?money(Math.ceil(budget)):money(bet);
+      const lab=isBudget?'Budget to bring':'Bet per spin';
+      let sub;
+      if(isBudget){
+        sub=`Bring about <b>${money(Math.ceil(budget))}</b> to play <b>${money(bet)}</b>/spin for <b>${plHoursLabel(plState.hours)}</b> — roughly a <b>${Math.round(ratio)}×</b> bankroll.`;
+      }else{
+        const nextBet=PL_BETS[PL_BETS.indexOf(bet)+1];
+        let boldNote='';
+        if(nextBet&&nextBet>bet){const bp=Math.round(plRun(budget/nextBet,spins,1400).full*100);
+          boldNote=` One notch up (<b>${money(nextBet)}</b>) cuts your “last the whole time” odds to <b>${bp}%</b>.`;}
+        sub=`On <b>${money(budget)}</b> for <b>${plHoursLabel(plState.hours)}</b>, bet about <b>${money(bet)}</b>/spin — a <b>${Math.round(ratio)}×</b> bankroll.${boldNote}`;
+      }
+      const cpLabels=['¼ time','½ time','¾ time','Full time'];
+      const bars=run.cps.map((p,i)=>{const pct=Math.round(p*100);
+        return `<div class="pl-bar"><span class="b-lab">${cpLabels[i]}</span>
+          <span class="b-track"><span class="b-fill" style="width:${Math.max(2,pct)}%;"></span></span>
+          <span class="b-pct">${pct}%</span></div>`;}).join('');
+      const lo=money(run.p10*bet), hi=money(run.p90*bet), mid=money(run.p50*bet);
+      host.innerHTML=`<div class="pl-result">
+        <div class="pl-res-label">${lab}</div>
+        <div class="pl-res-big">${big}</div>
+        <div class="pl-res-sub">${sub}</div>
+        <div class="pl-facts">
+          <div class="pl-fact"><div class="f-l">Average cost</div><div class="f-v ${netClass(-theo)}">−${money(theo)}</div><div class="f-note">${spins.toLocaleString()} spins · the house's cut</div></div>
+          <div class="pl-fact"><div class="f-l">Usual walk-out</div><div class="f-v">${lo}–${hi}</div><div class="f-note">10th–90th pct · median ${mid}</div></div>
+        </div>
+        <div class="pl-surv">
+          <div class="pl-surv-h">Chance you're still playing at…</div>
+          ${bars}
+        </div>
+      </div>`;
+    }
+    // wire controls
+    renderInputA();
+    paintSeg($('pl-mode'),'mode',plState.mode);
+    paintSeg($('pl-conf'),'conf',plState.conf);
+    const noteHours=()=>{$('pl-hours-note').textContent=`${Math.round(plState.hours*PL_SPH).toLocaleString()} spins at ${PL_SPH}/hr`;};
+    $('pl-mode').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{
+      plState.mode=b.dataset.mode;paintSeg($('pl-mode'),'mode',plState.mode);renderInputA();compute();}));
+    $('pl-conf').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{
+      plState.conf=b.dataset.conf;paintSeg($('pl-conf'),'conf',plState.conf);compute();}));
+    const hrs=$('pl-hours');
+    const setHours=v=>{plState.hours=Math.max(0.5,Math.round(v*2)/2);hrs.value=(Number.isInteger(plState.hours)?plState.hours:plState.hours.toFixed(1));noteHours();compute();};
+    hrs.addEventListener('input',()=>{const v=num(hrs.value);if(v>0){plState.hours=v;noteHours();schedule();}});
+    $('pl-h-minus').addEventListener('click',()=>setHours(plState.hours-0.5));
+    $('pl-h-plus').addEventListener('click',()=>setHours(plState.hours+0.5));
+    $('pl-sph').addEventListener('input',()=>{const v=num($('pl-sph').value);if(v>=50){PL_SPH=Math.round(v);noteHours();schedule();}});
+    noteHours();compute();
   });
 }
 
