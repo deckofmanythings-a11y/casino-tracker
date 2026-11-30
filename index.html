@@ -935,7 +935,7 @@
 //  Supabase Auth (email/password) identity; Supabase Edge Functions
 //  (ct-whoami / ct-data / ct-write / ct-scan-ticket) scoped per user by JWT.
 // ═══════════════════════════════════════════════════════════════════════════
-const APP_VERSION='0.9.87';
+const APP_VERSION='0.9.88';
 document.getElementById('version-tag').textContent='v'+APP_VERSION;
 
 // ── Crash reporter ─────────────────────────────────────────────────────────
@@ -3174,6 +3174,7 @@ function renderBankroll(){
           <div class="qbtns">
             <button class="qbtn plus" id="bk-add">＋ Add funds</button>
             <button class="qbtn minus" id="bk-stakeout">− Stake out</button>
+            <button class="qbtn" id="bk-tocashout" ${tt.bankroll_wallet>0.001?'':'disabled'}>→ Cash-Out</button>
           </div>
         </div>
         <div class="wallet"><div class="wal-lbl">Cash-Out wallet</div>
@@ -3199,6 +3200,7 @@ function renderBankroll(){
     </div>${stakesHtml}`;
     document.getElementById('bk-add').addEventListener('click',()=>openAddFundsSheet(t));
     document.getElementById('bk-stakeout').addEventListener('click',()=>openStakeOutSheet(t));
+    document.getElementById('bk-tocashout').addEventListener('click',()=>openMoveSheet(t,tt,'aside'));
     document.getElementById('bk-aside').addEventListener('click',()=>openMoveSheet(t,tt,'aside'));
     document.getElementById('bk-returnall').addEventListener('click',()=>openReturnAllSheet(t,tt));
     document.getElementById('bk-cage').addEventListener('click',()=>openCageSheet(t,tt));
