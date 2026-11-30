@@ -935,7 +935,7 @@
 //  Supabase Auth (email/password) identity; Supabase Edge Functions
 //  (ct-whoami / ct-data / ct-write / ct-scan-ticket) scoped per user by JWT.
 // ═══════════════════════════════════════════════════════════════════════════
-const APP_VERSION='0.9.88';
+const APP_VERSION='0.9.89';
 document.getElementById('version-tag').textContent='v'+APP_VERSION;
 
 // ── Crash reporter ─────────────────────────────────────────────────────────
@@ -2803,7 +2803,7 @@ function openCashoutSheet(sessionId){
     ${hasBankroll?`<label class="field">Where do the proceeds go?</label>
     <div class="seg" id="co-dest">
       <button type="button" data-dest="bankroll" class="${dest==='bankroll'?'sel':''}">↩ Bankroll <small>(reuse)</small></button>
-      <button type="button" data-dest="cashout" class="${dest==='cashout'?'sel':''}">🔒 Cash-Out <small>(set aside)</small></button>
+      <button type="button" data-dest="cashout" class="${dest==='cashout'?'sel':''}">🔒 Lock Up <small>(set aside)</small></button>
     </div>
     <div class="muted" id="co-dest-hint" style="font-size:11px;margin-top:4px;"></div>`:''}
     <div class="sheet-actions"><button class="btn" data-close-sheet>Cancel</button>
@@ -3156,12 +3156,13 @@ function renderBankroll(){
   const body=document.getElementById('bankroll-body');
   const t=state.active_trip,tt=state.active_trip_totals;
   if(t&&tt){
-    const stakes=activeStakes(t);
-    const stakesHtml=stakes.length?`<div class="card"><div style="font-weight:700;margin-bottom:2px;">Staked out</div>
-      <div class="bk-sub" style="font-size:12px;">Money fronted to others — out of the Bankroll until returned.</div>
-      <div class="stake-list">${stakes.map(k=>{const out=num(k.stake_amount)-num(k.returned);
-        return `<div class="stake-row"><span>${esc(k.person||'Player')}</span><span class="sr-amt">−${money(out)}</span>
-          <button class="btn" data-repay="${k.id}">Paid back</button></div>`;}).join('')}</div></div>`:'';
+    // Legacy fold: the old "staked out" tracker is gone. If any stakes are still outstanding,
+    // roll their exposure into a one-off withdrawal so the Bankroll wallet value is preserved,
+    // then they stop being tracked. Runs once (nothing outstanding afterward).
+    const legacy=activeStakes(t);
+    if(legacy.length&&!renderBankroll._migrating){renderBankroll._migrating=true;
+      api('ct-write',{action:'stakes-to-withdraw',trip_id:t.id}).then(r=>{renderBankroll._migrating=false;
+        if(r&&r.ok){applyBootstrap(r.bootstrap);cacheState();if(currentTab==='bankroll')renderBankroll();}});}
     body.innerHTML=`<div class="card">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
         <div><div class="t-label" style="font-weight:800;">${esc(t.name)}</div>
@@ -3170,14 +3171,14 @@ function renderBankroll(){
       <div class="wallet-grid">
         <div class="wallet primary"><div class="wal-lbl">Bankroll wallet</div>
           <div class="wal-amt ${netClass(tt.bankroll_wallet)}">${money(tt.bankroll_wallet)}</div>
-          <div class="wal-sub">playable${tt.stakes_out>0?` · ${money(tt.stakes_out)} staked out`:''}</div>
+          <div class="wal-sub">playable</div>
           <div class="qbtns">
             <button class="qbtn plus" id="bk-add">＋ Add funds</button>
             <button class="qbtn minus" id="bk-stakeout">− Stake out</button>
-            <button class="qbtn" id="bk-tocashout" ${tt.bankroll_wallet>0.001?'':'disabled'}>→ Cash-Out</button>
+            <button class="qbtn" id="bk-tocashout" ${tt.bankroll_wallet>0.001?'':'disabled'}>→ Lock Up</button>
           </div>
         </div>
-        <div class="wallet"><div class="wal-lbl">Cash-Out wallet</div>
+        <div class="wallet"><div class="wal-lbl">Lock Up wallet</div>
           <div class="wal-amt">${money(tt.cashout_wallet)}</div>
           <div class="wal-sub">tickets &amp; chips set aside</div>
           <div class="qbtns">
@@ -3197,7 +3198,7 @@ function renderBankroll(){
         <button class="btn" id="bk-switch2">📍 Switch casino</button>
       </div>
       <button class="btn danger" style="width:100%;margin-top:10px;" id="bk-close">End bankroll</button>
-    </div>${stakesHtml}`;
+    </div>`;
     document.getElementById('bk-add').addEventListener('click',()=>openAddFundsSheet(t));
     document.getElementById('bk-stakeout').addEventListener('click',()=>openStakeOutSheet(t));
     document.getElementById('bk-tocashout').addEventListener('click',()=>openMoveSheet(t,tt,'aside'));
@@ -3206,8 +3207,6 @@ function renderBankroll(){
     document.getElementById('bk-cage').addEventListener('click',()=>openCageSheet(t,tt));
     document.getElementById('bk-switch').addEventListener('click',()=>openSwitchCasinoSheet(t));
     document.getElementById('bk-switch2').addEventListener('click',()=>openSwitchCasinoSheet(t));
-    body.querySelectorAll('[data-repay]').forEach(btn=>{const k=stakes.find(x=>x.id===btn.dataset.repay);
-      if(k)btn.addEventListener('click',()=>openRepaySheet(k));});
     document.getElementById('bk-close').addEventListener('click',async()=>{
       if(!await confirmDialog('End “'+t.name+'”? Sessions stay logged and your pocketed cash is kept — this just closes the active bankroll so you can start fresh.',{confirmLabel:'End bankroll',danger:true}))return;
       afterWrite(await api('ct-write',{action:'close-trip',id:t.id}));
@@ -3244,44 +3243,22 @@ function openAddFundsSheet(t){
   });
 }
 function openStakeOutSheet(t){
-  const people=(state.household||[]).map(h=>h.name).filter(Boolean);
-  let person=people[0]||'';
   openSheet('Stake out',`
-    <div class="muted" style="font-size:12px;margin-bottom:6px;">Front cash to someone from the Bankroll wallet. Tap “Paid back” later when they return it.</div>
-    <label class="field">Who</label>
-    <div class="person-chips" id="so-people">${people.map(p=>`<button type="button" class="person-chip${p===person?' sel':''}" data-p="${esc(p)}">${esc(p)}</button>`).join('')}</div>
-    <input id="so-person" placeholder="Name" value="${esc(person)}" autocomplete="off">
-    <label class="field">Amount</label>
+    <div class="muted" style="font-size:12px;margin-bottom:6px;">Pull cash out of the Bankroll wallet — staking family, walking-around money, anything that leaves the roll. When it comes back, use “＋ Add funds.”</div>
+    <label class="field">Amount to take out</label>
     <div class="money-input"><span class="dollar">$</span><input id="so-amt" inputmode="decimal" placeholder="100"></div>
     <div class="sheet-actions"><button class="btn" data-close-sheet>Cancel</button>
       <button class="btn primary" id="so-go">Stake out</button></div>
-  `,()=>{const pin=document.getElementById('so-person'),amt=document.getElementById('so-amt');
-    document.querySelectorAll('#so-people .person-chip').forEach(c=>c.addEventListener('click',()=>{
-      pin.value=c.dataset.p;document.querySelectorAll('#so-people .person-chip').forEach(x=>x.classList.toggle('sel',x===c));}));
-    (people.length?amt:pin).focus();
+  `,()=>{const amt=document.getElementById('so-amt');amt.focus();
     document.getElementById('so-go').addEventListener('click',async()=>{
-      if(num(amt.value)<=0||!pin.value.trim())return;
-      afterWrite(await api('ct-write',{action:'save-stake',person:pin.value.trim(),stake_amount:amt.value,casino:t.casino||null}));});
+      if(num(amt.value)<=0)return;
+      afterWrite(await api('ct-write',{action:'bankroll-withdraw',trip_id:t.id,amount:amt.value}));});
   });
 }
-function openRepaySheet(k){
-  const out=num(k.stake_amount)-num(k.returned);
-  openSheet('Paid back',`
-    <div class="muted" style="font-size:12px;margin-bottom:6px;">${esc(k.person||'Player')} owes ${money(out)}. Returns go back into the Bankroll wallet.</div>
-    <label class="field">Amount returned now</label>
-    <div class="money-input"><span class="dollar">$</span><input id="rp-amt" inputmode="decimal" value="${out.toFixed(2)}"></div>
-    <div class="sheet-actions"><button class="btn" data-close-sheet>Cancel</button>
-      <button class="btn primary" id="rp-go">Return to bankroll</button></div>
-  `,()=>{const amt=document.getElementById('rp-amt');amt.focus();amt.select&&amt.select();
-    document.getElementById('rp-go').addEventListener('click',async()=>{
-      const pay=num(amt.value);if(pay<=0)return;
-      afterWrite(await api('ct-write',{action:'settle-stake',id:k.id,returned:num(k.returned)+pay}));});
-  });
-}
-function openMoveSheet(t,tt,dir){ // dir 'aside' = Bankroll→Cash-Out
+function openMoveSheet(t,tt,dir){ // dir 'aside' = Bankroll→Lock Up
   const max=dir==='aside'?tt.bankroll_wallet:tt.cashout_wallet;
   openSheet(dir==='aside'?'Set aside':'Return to bankroll',`
-    <div class="muted" style="font-size:12px;margin-bottom:6px;">${dir==='aside'?'Pocket winnings into the Cash-Out wallet so you won’t re-bet them.':'Move tickets/chips back into the playable Bankroll wallet.'}</div>
+    <div class="muted" style="font-size:12px;margin-bottom:6px;">${dir==='aside'?'Lock winnings away in the Lock Up wallet so you won’t re-bet them.':'Move tickets/chips back into the playable Bankroll wallet.'}</div>
     <label class="field">Amount</label>
     <div class="money-input"><span class="dollar">$</span><input id="mv-amt" inputmode="decimal" placeholder="0"></div>
     <div class="sheet-actions"><button class="btn" data-close-sheet>Cancel</button>
@@ -3295,7 +3272,7 @@ function openMoveSheet(t,tt,dir){ // dir 'aside' = Bankroll→Cash-Out
 function openReturnAllSheet(t,tt){
   const amt=tt.cashout_wallet;
   openSheet('Return all to Bankroll',`
-    <div class="muted" style="font-size:13px;">Move the entire Cash-Out wallet (${money(amt)}) back into the Bankroll wallet to play with.</div>
+    <div class="muted" style="font-size:13px;">Move the entire Lock Up wallet (${money(amt)}) back into the Bankroll wallet to play with.</div>
     <div class="sheet-actions"><button class="btn" data-close-sheet>Cancel</button>
       <button class="btn primary" id="ra-go">Return ${money(amt)}</button></div>
   `,()=>{document.getElementById('ra-go').addEventListener('click',async()=>{
@@ -3305,14 +3282,14 @@ function openReturnAllSheet(t,tt){
 }
 function openCageSheet(t,tt){
   openSheet('Cage cash-out',`
-    <div class="muted" style="font-size:12px;margin-bottom:8px;">End of a casino. Enter the cash you pocketed (kept out, usually the sub-$100 bills). The rest of your Cash-Out wallet rolls into Bankroll; your $100-bill cash stays as Bankroll for the next casino.</div>
+    <div class="muted" style="font-size:12px;margin-bottom:8px;">End of a casino. Enter the cash you pocketed (kept out, usually the sub-$100 bills). The rest of your Lock Up wallet rolls into Bankroll; your $100-bill cash stays as Bankroll for the next casino.</div>
     <div class="tile-grid" style="margin-bottom:6px;">
       <div class="tile"><div class="t-label">Bankroll now</div><div class="t-val">${money(tt.bankroll_wallet)}</div></div>
-      <div class="tile"><div class="t-label">Cash-Out now</div><div class="t-val">${money(tt.cashout_wallet)}</div></div>
+      <div class="tile"><div class="t-label">Lock Up now</div><div class="t-val">${money(tt.cashout_wallet)}</div></div>
     </div>
     <label class="field">Pocketed from Bankroll cash</label>
     <div class="money-input"><span class="dollar">$</span><input id="cg-pb" inputmode="decimal" placeholder="0"></div>
-    <label class="field">Pocketed from Cash-Out (tickets/chips)</label>
+    <label class="field">Pocketed from Lock Up (tickets/chips)</label>
     <div class="money-input"><span class="dollar">$</span><input id="cg-pc" inputmode="decimal" placeholder="0"></div>
     <div class="mult-preview">To your pocket<b id="cg-tot">$0.00</b></div>
     <div class="muted" id="cg-note" style="font-size:11px;margin-top:4px;"></div>
@@ -3323,7 +3300,7 @@ function openCageSheet(t,tt){
     const recalc=()=>{let a=num(pb.value),c=Math.min(num(pc.value),tt.cashout_wallet);
       tot.textContent=money(a+c);
       const moved=Math.max(0,tt.cashout_wallet-c);
-      note.textContent=`Cash-Out → Bankroll: ${money(moved)} · Bankroll after: ${money(tt.bankroll_wallet-a+moved)}`;};
+      note.textContent=`Lock Up → Bankroll: ${money(moved)} · Bankroll after: ${money(tt.bankroll_wallet-a+moved)}`;};
     pb.addEventListener('input',recalc);pc.addEventListener('input',recalc);pb.focus();recalc();
     document.getElementById('cg-go').addEventListener('click',async()=>{
       const pbv=num(pb.value),pcv=Math.min(num(pc.value),tt.cashout_wallet);
@@ -4733,13 +4710,15 @@ function mockBootstrap(today){
     const ks=(mockDB.stakes||[]).filter(k=>inWin(k.started_at));
     const stakesOut=ks.reduce((x,k)=>x+(num(k.stake_amount)-num(k.returned)),0);
     // Manual ledger for this bankroll: top-ups, wallet moves, and cage cash-outs.
-    let topups=0,moveB2C=0,moveC2B=0,pocketB=0,pocketC=0,cageMovedC2B=0;
+    let topups=0,moveB2C=0,moveC2B=0,pocketB=0,pocketC=0,cageMovedC2B=0,withdraws=0;
     (mockDB.bankroll_events||[]).filter(e=>e&&e.trip_id===active_trip.id).forEach(e=>{
       if(e.type==='topup')topups+=num(e.amount);
+      else if(e.type==='withdraw')withdraws+=num(e.amount);
       else if(e.type==='move'){if(e.to==='cashout')moveB2C+=num(e.amount);else moveC2B+=num(e.amount);}
       else if(e.type==='cage'){pocketB+=num(e.pocket_bankroll);pocketC+=num(e.pocket_cashout);cageMovedC2B+=num(e.moved_c2b);}
     });
-    const bankroll_wallet=num(active_trip.starting_bankroll)+topups-buyins+coBank+moveC2B-moveB2C+cageMovedC2B-pocketB-stakesOut;
+    // stakesOut kept for any un-migrated legacy stakes (0 once folded into a withdraw); withdraws = Stake out / walking-around cash pulled from the roll.
+    const bankroll_wallet=num(active_trip.starting_bankroll)+topups-buyins+coBank+moveC2B-moveB2C+cageMovedC2B-pocketB-stakesOut-withdraws;
     const cashout_wallet=coStash+moveB2C-moveC2B-pocketC-cageMovedC2B;
     const pocketed=pocketB+pocketC;
     active_trip_totals={buyins,cashouts,net:cashouts-buyins,remaining:bankroll_wallet,
@@ -4821,6 +4800,13 @@ function mockWrite(b){
   // ── Bankroll ledger (one active trip = one bankroll) ──
   else if(a==='bankroll-topup'){const t=mockDB.trips.find(x=>x.id===b.trip_id&&!x.ended_at);if(t&&num(b.amount)>0){
     (mockDB.bankroll_events=mockDB.bankroll_events||[]).push({id:mockId('be'),trip_id:t.id,type:'topup',amount:num(b.amount),note:b.note||null,casino:t.casino||null,created_at:new Date().toISOString()});}}
+  else if(a==='bankroll-withdraw'){const t=mockDB.trips.find(x=>x.id===b.trip_id&&!x.ended_at);if(t&&num(b.amount)>0){
+    (mockDB.bankroll_events=mockDB.bankroll_events||[]).push({id:mockId('be'),trip_id:t.id,type:'withdraw',amount:num(b.amount),note:b.note||null,casino:t.casino||null,created_at:new Date().toISOString()});}}
+  else if(a==='stakes-to-withdraw'){const t=mockDB.trips.find(x=>x.id===b.trip_id&&!x.ended_at);
+    if(t){const st=t.started_at||'';let total=0;
+      (mockDB.stakes||[]).forEach(k=>{if(!st||String(k.started_at||'')>=st){const exp=num(k.stake_amount)-num(k.returned);
+        if(exp>0.001){total+=exp;k.returned=num(k.stake_amount);k.ended_at=new Date().toISOString();}}});
+      if(total>0.001)(mockDB.bankroll_events=mockDB.bankroll_events||[]).push({id:mockId('be'),trip_id:t.id,type:'withdraw',amount:total,note:'folded from staked-out',casino:t.casino||null,created_at:new Date().toISOString()});}}
   else if(a==='bankroll-move'){const t=mockDB.trips.find(x=>x.id===b.trip_id&&!x.ended_at);const to=b.to==='cashout'?'cashout':'bankroll';
     if(t&&num(b.amount)>0){(mockDB.bankroll_events=mockDB.bankroll_events||[]).push({id:mockId('be'),trip_id:t.id,type:'move',to,from:to==='cashout'?'bankroll':'cashout',amount:num(b.amount),note:b.note||null,casino:t.casino||null,created_at:new Date().toISOString()});}}
   else if(a==='bankroll-cage'){const t=mockDB.trips.find(x=>x.id===b.trip_id&&!x.ended_at);
