@@ -534,6 +534,19 @@
   .pl-bar .b-pct{flex:0 0 42px;text-align:right;font-weight:800;color:var(--text);font-variant-numeric:tabular-nums;}
   .pl-calc{opacity:.5;}
   .pl-adv label.field{margin-top:10px;}
+  /* Recovery Ladder */
+  .rl-two{display:flex;gap:10px;margin-top:12px;}
+  .rl-two>div{flex:1;}
+  .rl-tbl{width:100%;border-collapse:collapse;margin-top:14px;font-variant-numeric:tabular-nums;}
+  .rl-tbl th{font-size:10px;letter-spacing:.4px;text-transform:uppercase;color:var(--muted);text-align:left;padding:3px 9px;font-weight:700;}
+  .rl-tbl th.r,.rl-tbl td.r{text-align:right;}
+  .rl-tbl td{padding:9px;border-top:1px solid var(--border);font-size:13px;font-weight:600;}
+  .rl-tbl .rl-dn{color:var(--muted);font-size:11px;font-weight:500;}
+  .rl-tbl .rl-bet{font-weight:800;color:var(--gold);}
+  .rl-tbl tr.rl-now td{background:var(--gold);color:var(--on-gold);border-top-color:var(--gold);}
+  .rl-tbl tr.rl-now .rl-dn,.rl-tbl tr.rl-now .rl-bet{color:var(--on-gold);}
+  .rl-tbl tr.rl-now td:first-child{border-radius:9px 0 0 9px;}
+  .rl-tbl tr.rl-now td:last-child{border-radius:0 9px 9px 0;}
 
   /* ── Bottom nav ─────────────────────────────────────────── */
   #nav{flex:0 0 auto;z-index:50;display:flex;justify-content:center;
@@ -898,7 +911,9 @@
     <button class="btn btn-lg" data-bet-tables>⚔️ Attack Ladders</button>
     <div class="muted" style="font-size:12px;margin:5px 2px 12px;">Your bet-per-rung ladders and per-machine bet tables.</div>
     <button class="btn btn-lg" data-planner>🎯 Session Planner</button>
-    <div class="muted" style="font-size:12px;margin:5px 2px 0;">Size your budget against your time — or your bet against your budget.</div>
+    <div class="muted" style="font-size:12px;margin:5px 2px 12px;">Size your budget against your time — or your bet against your budget.</div>
+    <button class="btn btn-lg" data-recovery>🪜 Recovery Ladder</button>
+    <div class="muted" style="font-size:12px;margin:5px 2px 0;">Down on a machine? Get the bet that lets one typical bonus claw you back over your buy-in.</div>
   </div>
 
   <!-- ── HIT LIST ──────────────────────────────────────────── -->
@@ -964,7 +979,7 @@
 //  Supabase Auth (email/password) identity; Supabase Edge Functions
 //  (ct-whoami / ct-data / ct-write / ct-scan-ticket) scoped per user by JWT.
 // ═══════════════════════════════════════════════════════════════════════════
-const APP_VERSION='0.9.91';
+const APP_VERSION='0.9.92';
 document.getElementById('version-tag').textContent='v'+APP_VERSION;
 
 // ── Crash reporter ─────────────────────────────────────────────────────────
@@ -2380,6 +2395,7 @@ document.addEventListener('click',e=>{
   else if(e.target.closest('[data-add-game]'))openGameSheet();
   else if(e.target.closest('[data-bet-tables]'))openBetTablesSheet();
   else if(e.target.closest('[data-planner]'))openPlannerSheet();
+  else if(e.target.closest('[data-recovery]'))openRecoverySheet();
   else if(e.target.closest('[data-copy-jackpots]'))copyJackpots(lastJackpots);
 });
 
@@ -4574,6 +4590,96 @@ function openPlannerSheet(){
     $('pl-h-plus').addEventListener('click',()=>setHours(plState.hours+0.5));
     $('pl-sph').addEventListener('input',()=>{const v=num($('pl-sph').value);if(v>=50){PL_SPH=Math.round(v);noteHours();schedule();}});
     noteHours();compute();
+  });
+}
+
+// ── Recovery Ladder ────────────────────────────────────────────────────────
+// Bet-escalation calculator: as you draw down on a machine, step the bet up so a
+// single typical bonus (mult× the bet at that rung) clears the hole and lands you
+// back over your buy-in. Pure math, no RNG. bet_k = (drawdown at band bottom)/mult.
+let rlState={buyin:1000, mult:30, step:20, balance:''};
+function openRecoverySheet(){
+  const tt=state.active_trip_totals;
+  const roll=(tt&&tt.bankroll_wallet>0)?Math.round(tt.bankroll_wallet):1000;
+  rlState={buyin:roll, mult:30, step:20, balance:''};
+  openSheet('Recovery Ladder',`
+    <div class="pl-intro">Down on a machine? This sizes your bet so <b>one typical bonus claws you back over your buy-in</b>. Each time you drop another band of the buy-in, the bet steps up — deeper down needs a bigger bet for a single bonus to recover it. The slot's not owed to you, so size the climb before you start it.</div>
+    <details class="pl-math"><summary>How it works &amp; the math</summary><div class="pl-math-in">
+      Split the buy-in into <b>bands</b> of <code>step%</code> each. In band <code>k</code> (counting down from the top) the worst case is being down <code>k × band</code>. Size that rung's bet so one bonus — <code>mult×</code> the bet you place there — covers exactly that:
+      <br><br><code>bet = (k × step% × buy-in) ÷ mult</code>
+      <br><br>Then from anywhere inside that band, a <code>mult×</code> hit lands you back over the buy-in. The <b>multiple</b> is whatever bonus you're realistically chasing on that slot — drop it for machines that pay smaller, raise it if you only count big hits.
+    </div></details>
+
+    <label class="field">Machine buy-in (initial coin-in)</label>
+    <div class="money-input"><span class="dollar">$</span><input id="rl-buyin" inputmode="decimal" value="${rlState.buyin}"></div>
+
+    <div class="rl-two">
+      <div>
+        <label class="field" style="margin-top:0;">Bonus you're chasing</label>
+        <div class="money-input"><span class="dollar" style="font-size:16px;">×</span><input id="rl-mult" inputmode="decimal" value="${rlState.mult}" style="padding-left:24px;"></div>
+        <div class="pl-res-sub" style="margin-top:5px;font-size:11px;">multiple of the bet you place</div>
+      </div>
+      <div>
+        <label class="field" style="margin-top:0;">Step every</label>
+        <div class="money-input"><span class="dollar" style="font-size:15px;">%</span><input id="rl-step" inputmode="decimal" value="${rlState.step}" style="padding-left:24px;"></div>
+        <div class="pl-res-sub" style="margin-top:5px;font-size:11px;">of buy-in, per rung</div>
+      </div>
+    </div>
+
+    <label class="field" style="margin-top:12px;">Current balance <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--faint);">— optional, jumps to your rung</span></label>
+    <div class="money-input"><span class="dollar">$</span><input id="rl-bal" inputmode="decimal" placeholder="where are you now?" value="${rlState.balance}"></div>
+
+    <div id="rl-result"></div>
+  `,()=>{
+    const $=id=>document.getElementById(id);
+    function sync(){
+      rlState.buyin=num($('rl-buyin').value);
+      rlState.mult=num($('rl-mult').value);
+      rlState.step=num($('rl-step').value);
+      rlState.balance=$('rl-bal').value.trim();
+      compute();
+    }
+    ['rl-buyin','rl-mult','rl-step','rl-bal'].forEach(id=>$(id).addEventListener('input',sync));
+    function compute(){
+      const host=$('rl-result');if(!host)return;
+      const B=rlState.buyin, mult=rlState.mult, stepPct=rlState.step/100;
+      const warn=m=>host.innerHTML='<div class="pl-res-sub" style="margin-top:14px;">'+m+'</div>';
+      if(!(B>0))return warn('Enter your machine buy-in above.');
+      if(!(mult>0))return warn('Enter the bonus multiple to chase (e.g. 30).');
+      if(!(stepPct>0&&stepPct<=1))return warn('Step % must be between 1 and 100.');
+      const bandAmt=B*stepPct;
+      const nBands=Math.ceil(1/stepPct - 1e-9);
+      const d=n=>'$'+Math.round(n).toLocaleString('en-US');
+      const balNum=num(rlState.balance);
+      const hasBal=rlState.balance!==''&&balNum>0;
+      let curK=0;
+      if(hasBal){const draw=B-balNum; curK = draw<=0 ? 1 : Math.min(nBands, Math.floor(draw/bandAmt + 1e-9)+1);}
+      const rows=[];
+      for(let k=1;k<=nBands;k++){
+        const hiEdge=B-(k-1)*bandAmt;
+        const loEdge=Math.max(0,B-k*bandAmt);
+        const bet=Math.min(k*bandAmt,B)/mult;
+        const lo=loEdge<=0?1:Math.round(loEdge)+1;
+        const dLo=Math.round((k-1)*stepPct*100), dHi=Math.min(100,Math.round(k*stepPct*100));
+        rows.push(`<tr class="${k===curK?'rl-now':''}"><td>${d(lo)}–${d(hiEdge)}</td><td class="rl-dn">down ${dLo}–${dHi}%</td><td class="r rl-bet">${money(bet)}</td></tr>`);
+      }
+      const tbl=`<table class="rl-tbl"><thead><tr><th>Balance band</th><th>&nbsp;</th><th class="r">Bet / spin</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
+      let card;
+      if(hasBal){
+        const k=curK, bet=Math.min(k*bandAmt,B)/mult;
+        const loEdge=Math.max(0,B-k*bandAmt), hiEdge=B-(k-1)*bandAmt, lo=loEdge<=0?1:Math.round(loEdge)+1;
+        const drawNow=B-balNum;
+        const sub = drawNow<=0
+          ? `You're at or above your <b>${money(B)}</b> buy-in — stay on the opening <b>${money(bet)}</b> rung until you drop below <b>${money(B-bandAmt)}</b>.`
+          : `<b>${money(balNum)}</b> sits in the <b>${d(lo)}–${d(hiEdge)}</b> band — down <b>${money(drawNow)}</b>. One <b>${mult}×</b> bonus here pays about <b>${money(bet*mult)}</b>, enough to clear the band and land you back over <b>${money(B)}</b>.`;
+        card=`<div class="pl-result"><div class="pl-res-label">Bet now</div><div class="pl-res-big">${money(bet)}<span style="font-size:16px;font-weight:700;color:var(--muted);"> /spin</span></div><div class="pl-res-sub">${sub}</div></div>`;
+      }else{
+        const bet0=bandAmt/mult;
+        card=`<div class="pl-result"><div class="pl-res-label">Opening bet</div><div class="pl-res-big">${money(bet0)}<span style="font-size:16px;font-weight:700;color:var(--muted);"> /spin</span></div><div class="pl-res-sub">Open here while you're within <b>${Math.round(stepPct*100)}%</b> of your <b>${money(B)}</b> buy-in, then step up a rung each time you drop another <b>${money(bandAmt)}</b>. Punch in your current balance to jump straight to the right rung.</div></div>`;
+      }
+      host.innerHTML=card+tbl;
+    }
+    compute();
   });
 }
 
