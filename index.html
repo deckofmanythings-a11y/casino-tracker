@@ -979,7 +979,7 @@
 //  Supabase Auth (email/password) identity; Supabase Edge Functions
 //  (ct-whoami / ct-data / ct-write / ct-scan-ticket) scoped per user by JWT.
 // ═══════════════════════════════════════════════════════════════════════════
-const APP_VERSION='0.9.92';
+const APP_VERSION='0.9.93';
 document.getElementById('version-tag').textContent='v'+APP_VERSION;
 
 // ── Crash reporter ─────────────────────────────────────────────────────────
@@ -989,15 +989,27 @@ document.getElementById('version-tag').textContent='v'+APP_VERSION;
 // invaluable since mobile has no usable devtools).
 function reportErr(where,err){
   try{
-    const msg=(err&&(err.message||(err.reason&&(err.reason.message||err.reason))||err.reason))||String(err||'');
+    // Pull a line:col location so the bar pinpoints the dead line (mobile has no devtools).
+    // Prefer the ErrorEvent's own lineno/colno; else scrape the first "line:col" from a stack.
+    const grabLoc=o=>{const st=o&&o.stack;if(st){const m=String(st).match(/(\d+):(\d+)/);if(m)return ' @'+m[1]+':'+m[2];}return '';};
+    let msg='',loc='';
+    if(err&&typeof err.lineno==='number'){            // window 'error' ErrorEvent
+      const eo=err.error;
+      msg=(eo&&eo.message)||err.message||String(eo||'');
+      loc=err.lineno?(' @'+err.lineno+':'+(err.colno||0)):grabLoc(eo);
+    }else if(err&&'reason'in err){                      // PromiseRejectionEvent
+      const r=err.reason; msg=(r&&(r.message||r))||'unknown'; loc=grabLoc(r);
+    }else{                                              // raw Error / string
+      msg=(err&&(err.message||err))||String(err||''); loc=grabLoc(err);
+    }
     const pill=document.getElementById('reload-pill');
     if(!pill)return;
-    pill.innerHTML='<b>⚠ Tap to reload</b>'+esc((where?where+': ':'')+String(msg)).slice(0,180)+' · v'+APP_VERSION;
+    pill.innerHTML='<b>⚠ Tap to reload</b>'+esc((where?where+': ':'')+String(msg)+loc).slice(0,240)+' · v'+APP_VERSION;
     pill.classList.add('show');
   }catch(_){}
 }
 document.getElementById('reload-pill').addEventListener('click',()=>{try{location.reload();}catch(_){}});
-window.addEventListener('error',e=>reportErr('error',(e&&(e.error||e))||''));
+window.addEventListener('error',e=>reportErr('error',e));
 window.addEventListener('unhandledrejection',e=>reportErr('promise',e));
 
 // ── Config ─────────────────────────────────────────────────────────────────
