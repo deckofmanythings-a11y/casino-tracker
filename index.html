@@ -879,7 +879,7 @@
 
   <!-- ── STATS ─────────────────────────────────────────────── -->
   <div id="screen-stats" class="screen">
-    <h1 style="font-size:22px;margin:6px 2px 4px;">Lifetime Stats</h1>
+    <h1 id="stats-title" style="font-size:22px;margin:6px 2px 4px;">Stats</h1>
     <div id="stats-body"></div>
   </div>
 
@@ -979,7 +979,7 @@
 //  Supabase Auth (email/password) identity; Supabase Edge Functions
 //  (ct-whoami / ct-data / ct-write / ct-scan-ticket) scoped per user by JWT.
 // ═══════════════════════════════════════════════════════════════════════════
-const APP_VERSION='0.9.93';
+const APP_VERSION='0.9.94';
 document.getElementById('version-tag').textContent='v'+APP_VERSION;
 
 // ── Crash reporter ─────────────────────────────────────────────────────────
@@ -1065,15 +1065,17 @@ let compExCasinos=new Set(), compExPeople=new Set(); // Calendar filters: EXCLUD
 let compCalMonth=null; // Calendar month cursor {y,m(1-12)}; set lazily to the month of state.today
 // Stats view prefs (Net/Avg per section + Combine) persist per-viewer via localStorage so the
 // page reopens the way it was left. Default to Average + Combined when nothing (valid) is stored.
-let byGameMode,byCasinoMode,lifetimeMode,combineVariants,byGameCat;
+let byGameMode,byCasinoMode,lifetimeMode,combineVariants,byGameCat,statsScope;
+let statsYear=new Date().getFullYear(); // recomputed live each loadStats → flips at midnight Jan 1
 (function(){let o={};try{o=JSON.parse(localStorage.getItem('ct_stats_view')||'{}')||{};}catch(_){}
   byGameMode=o.byGame==='net'?'net':'avg';
   byCasinoMode=o.byCasino==='net'?'net':'avg';
   lifetimeMode=o.lifetime==='net'?'net':'avg';
   combineVariants=o.combine!==false;
-  byGameCat=(typeof o.gameCat==='string'&&o.gameCat)?o.gameCat:'all';})(); // 'all' | a category key
+  byGameCat=(typeof o.gameCat==='string'&&o.gameCat)?o.gameCat:'all';
+  statsScope=o.scope==='life'?'life':'year';})(); // 'year' (current calendar year) | 'life' (all-time)
 function saveStatsView(){try{localStorage.setItem('ct_stats_view',
-  JSON.stringify({byGame:byGameMode,byCasino:byCasinoMode,lifetime:lifetimeMode,combine:combineVariants,gameCat:byGameCat}));}catch(_){}}
+  JSON.stringify({byGame:byGameMode,byCasino:byCasinoMode,lifetime:lifetimeMode,combine:combineVariants,gameCat:byGameCat,scope:statsScope}));}catch(_){}}
 let openCat=null; // Today tab: which category's games are expanded (null = none)
 let openCore=null; // Today tab: which core game's variants are expanded inline (null = none)
 let gamesOpenCore=null; // Games tab: which core is expanded to show/manage its variants (null = none)
@@ -3075,36 +3077,59 @@ async function loadHistory(){
 async function loadStats(){
   const body=document.getElementById('stats-body');
   body.innerHTML='<div class="empty">Loading…</div>';
-  const r=await api('ct-data',{view:'stats'});
+  statsYear=new Date().getFullYear(); // live → rolls over at midnight Jan 1
+  const title=document.getElementById('stats-title');
+  if(title)title.textContent=statsScope==='life'?'All-Time Stats':statsYear+' Stats';
+  const r=await api('ct-data',{view:'stats',scope:statsScope,year:statsYear});
   if(!r.ok){body.innerHTML='<div class="empty">Could not load stats.</div>';return;}
   statsData=r.stats;
   lastJackpots=statsData.jackpots||[];
   bonusShown=3;
-  if(statsData.session_count===0&&statsData.open_count===0){body.innerHTML='<div class="empty">No data yet — log a few sessions first.</div>';return;}
-  renderStatsBody();
+  renderStatsBody(); // handles the empty case itself so the scope toggle stays available
 }
 function renderStatsBody(){
   const st=statsData;if(!st)return;
   const body=document.getElementById('stats-body');
-  const bb=st.biggest_bonus;
-  // Biggest-bonus leaderboard: reveal 3 → 10 → 20 … until the full list is shown.
-  const tb=st.top_bonuses||[];
-  const nShown=Math.min(bonusShown,tb.length);
-  let board='';
-  if(tb.length){
-    board=`<div class="section-label">Biggest bonuses — all time</div>`+tb.slice(0,nShown).map(topBonusRow).join('');
-    const ctrls=[];
-    if(nShown<tb.length){const next=bonusShown===3?10:bonusShown+10;const add=Math.min(next,tb.length)-nShown;ctrls.push(`<button class="btn" data-bonus-more>Show ${add} more</button>`);}
-    if(bonusShown>3)ctrls.push(`<button class="btn" data-bonus-less>Show fewer</button>`);
-    if(ctrls.length)board+=`<div class="row2" style="margin-top:8px;">${ctrls.join('')}</div>`;
-  }
-  const lifeVal=lifetimeMode==='avg'?(st.session_count?st.lifetime_net/st.session_count:0):st.lifetime_net;
-  body.innerHTML=`
+  const isLife=statsScope==='life';
+  // Scope switch (Year ↔ All-time) — same segmented style as the Net/Avg toggles below.
+  const scopeTog=`<div style="display:flex;justify-content:flex-end;margin:0 2px 12px;">
+    <span class="na-toggle" data-na="scope">
+      <button type="button" class="${!isLife?'sel':''}" data-na-mode="year">${statsYear}</button>
+      <button type="button" class="${isLife?'sel':''}" data-na-mode="life">All-time</button></span></div>`;
+  let main;
+  if(!st.session_count&&!st.open_count){
+    main=`<div class="empty">${isLife?'No data yet — log a few sessions first.':'No sessions logged in '+statsYear+' yet — switch to All-time for your full history.'}</div>`;
+  }else{
+    const bb=st.biggest_bonus;
+    // Biggest-bonus leaderboard: reveal 3 → 10 → 20 … until the full list is shown.
+    const tb=st.top_bonuses||[];
+    const nShown=Math.min(bonusShown,tb.length);
+    let board='';
+    if(tb.length){
+      board=`<div class="section-label">Biggest bonuses — ${isLife?'all time':statsYear}</div>`+tb.slice(0,nShown).map(topBonusRow).join('');
+      const ctrls=[];
+      if(nShown<tb.length){const next=bonusShown===3?10:bonusShown+10;const add=Math.min(next,tb.length)-nShown;ctrls.push(`<button class="btn" data-bonus-more>Show ${add} more</button>`);}
+      if(bonusShown>3)ctrls.push(`<button class="btn" data-bonus-less>Show fewer</button>`);
+      if(ctrls.length)board+=`<div class="row2" style="margin-top:8px;">${ctrls.join('')}</div>`;
+    }
+    const lifeVal=lifetimeMode==='avg'?(st.session_count?st.lifetime_net/st.session_count:0):st.lifetime_net;
+    const netLabel=lifetimeMode==='avg'?'Average / session':(isLife?'All-time net':statsYear+' net');
+    // Overall RTP = what came back ÷ what was risked, over resolved (closed) sessions only.
+    const rtp=st.closed_bought_in>0?(st.total_cashed_out/st.closed_bought_in*100):null;
+    const rtpStr=rtp==null?'—':rtp.toFixed(1)+'%';
+    const rtpCol=rtp==null?'var(--muted)':(rtp>=100?'var(--win)':'var(--gold)');
+    main=`
     <div class="tile span2" style="text-align:center;">
-      <div class="na-label" style="justify-content:center;gap:10px;"><div class="t-label">${lifetimeMode==='avg'?'Average / session':'Lifetime net'}</div>
+      <div class="na-label" style="justify-content:center;gap:10px;"><div class="t-label">${netLabel}</div>
         <span class="na-toggle" data-na="lifetime"><button type="button" class="${lifetimeMode==='net'?'sel':''}" data-na-mode="net">Net</button><button type="button" class="${lifetimeMode==='avg'?'sel':''}" data-na-mode="avg">Avg</button></span></div>
       <div class="t-val ${netClass(lifeVal)}" style="font-size:40px;">${signMoney(lifeVal)}</div>
       <div class="muted" style="font-size:12px;">${st.session_count} sessions · ${money(st.total_bought_in)} in · ${money(st.total_cashed_out)} out</div>
+      <div style="margin-top:10px;display:flex;justify-content:center;">
+        <span style="display:inline-flex;align-items:center;gap:9px;background:var(--panel);border:1px solid var(--border);border-radius:999px;padding:6px 14px;">
+          <span style="font-size:10.5px;letter-spacing:.6px;text-transform:uppercase;color:var(--muted);">RTP</span>
+          <span style="font-size:20px;font-weight:800;color:${rtpCol};font-variant-numeric:tabular-nums;">${rtpStr}</span></span>
+      </div>
+      <div class="muted" style="font-size:10.5px;margin-top:5px;">return to player · cashed out ÷ bought in</div>
     </div>
     <div class="tile-grid" style="margin-top:10px;">
       <div class="tile"><div class="t-label">Biggest win</div><div class="t-val win">${signMoney(st.biggest_win)}</div></div>
@@ -3117,14 +3142,17 @@ function renderStatsBody(){
     ${board}
     ${netAvgSection('game',st.by_game,byGameMode)}
     ${netAvgSection('casino',st.by_casino,byCasinoMode)}
-    ${st.jackpots.length?`<div class="section-label">W-2G hand pays</div>
+    ${st.jackpots.length?`<div class="section-label">W-2G hand pays${isLife?'':' · '+statsYear}</div>
       <button class="btn" style="margin-bottom:8px;" data-copy-jackpots>Copy list for taxes</button>
       ${st.jackpots.map(jpRow).join('')}`:''}
   `;
+  }
+  body.innerHTML=scopeTog+main;
   const mb=body.querySelector('[data-bonus-more]');if(mb)mb.addEventListener('click',()=>{bonusShown=bonusShown===3?10:bonusShown+10;renderStatsBody();});
   const lb=body.querySelector('[data-bonus-less]');if(lb)lb.addEventListener('click',()=>{bonusShown=3;renderStatsBody();});
   body.querySelectorAll('[data-na] button').forEach(btn=>btn.addEventListener('click',()=>{
     const key=btn.closest('[data-na]').dataset.na,mode=btn.dataset.naMode;
+    if(key==='scope'){if(statsScope!==mode){statsScope=mode;saveStatsView();loadStats();}return;} // re-fetch: different data set
     if(key==='game')byGameMode=mode;else if(key==='casino')byCasinoMode=mode;else lifetimeMode=mode;saveStatsView();renderStatsBody();}));
   const cb=body.querySelector('[data-na-combine]');if(cb)cb.addEventListener('click',()=>{combineVariants=!combineVariants;saveStatsView();renderStatsBody();});
   body.querySelectorAll('[data-gcat]').forEach(btn=>btn.addEventListener('click',()=>{byGameCat=btn.dataset.gcat;saveStatsView();renderStatsBody();}));
@@ -4941,7 +4969,7 @@ async function localApi(name,payload){
   if(name==='ct-auth'||name==='ct-whoami')return {ok:true,account:mockDB.account,bootstrap:mockBootstrap(today)};
   if(name==='ct-data'){
     if(payload.view==='history')return {ok:true,sessions:mockDB.sessions.slice().sort((a,b)=>a.session_date<b.session_date?1:-1).map(s=>({...s,ct_buyins:s.buyins,ct_bonuses:s.bonuses}))};
-    if(payload.view==='stats')return {ok:true,stats:mockStats()};
+    if(payload.view==='stats')return {ok:true,stats:mockStats(payload.scope==='year'?payload.year:null)};
     return {ok:true,bootstrap:mockBootstrap(today)};
   }
   if(name==='ct-write'){mockWrite(payload);if(DRIVE)scheduleDriveSave();return {ok:true,bootstrap:mockBootstrap(today)};}
@@ -5070,8 +5098,11 @@ function mockCleanTiers(raw){if(!Array.isArray(raw))return [];const out=[];
     const levels=[...new Set((Array.isArray(t.levels)?t.levels:[]).map(Number).filter(n=>Number.isFinite(n)&&n>0&&n<=100000).map(n=>Math.round(n)))];
     if(denoms.length&&levels.length)out.push({denoms,levels});}
   return out.slice(0,8);}
-function mockStats(){
-  const sessions=mockDB.sessions;const closed=sessions.filter(s=>s.cash_out!=null);
+function mockStats(year){
+  let sessions=mockDB.sessions;
+  // year!=null → scope every stat on the page to that calendar year (by session_date YYYY-MM-DD).
+  if(year!=null){const p=String(year)+'-';sessions=sessions.filter(s=>String(s.session_date||'').startsWith(p));}
+  const closed=sessions.filter(s=>s.cash_out!=null);
   const net=s=>num(s.cash_out)-num(s.buy_in_total);
   const bonuses=sessions.flatMap(s=>s.bonuses.map(b=>({...b,ct_sessions:{game_name:s.game_name,casino:s.casino,session_date:s.session_date}})));
   const group=(key)=>{const m={};closed.forEach(s=>{const k=s[key]||(key==='casino'?'Unspecified':'Unknown');(m[k]=m[k]||{name:k,net:0,count:0,bought_in:0,category:null,_trips:new Set(),_solo:0});m[k].net+=net(s);m[k].count++;m[k].bought_in+=num(s.buy_in_total);if(m[k].category==null)m[k].category=s.category||null;if(s.trip_id)m[k]._trips.add(s.trip_id);else m[k]._solo++;});
@@ -5079,7 +5110,9 @@ function mockStats(){
   const nets=closed.map(net);
   let biggest_bonus=null;bonuses.forEach(b=>{if(!biggest_bonus||num(b.multiple)>num(biggest_bonus.multiple))biggest_bonus=b;});
   return {lifetime_net:nets.reduce((a,b)=>a+b,0),total_bought_in:sessions.reduce((a,s)=>a+num(s.buy_in_total),0),
-    total_cashed_out:closed.reduce((a,s)=>a+num(s.cash_out),0),session_count:closed.length,open_count:sessions.length-closed.length,
+    total_cashed_out:closed.reduce((a,s)=>a+num(s.cash_out),0),
+    closed_bought_in:closed.reduce((a,s)=>a+num(s.buy_in_total),0), // RTP divisor: only resolved sessions
+    session_count:closed.length,open_count:sessions.length-closed.length,
     biggest_win:nets.length?Math.max(...nets):0,biggest_loss:nets.length?Math.min(...nets):0,biggest_bonus,
     total_bonus_won:bonuses.reduce((a,b)=>a+num(b.amount),0),bonus_count:bonuses.length,
     by_game:group('game_name'),by_casino:group('casino'),jackpots:bonuses.filter(b=>b.is_jackpot).sort((a,b)=>num(b.amount)-num(a.amount)),
