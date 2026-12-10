@@ -979,7 +979,7 @@
 //  Supabase Auth (email/password) identity; Supabase Edge Functions
 //  (ct-whoami / ct-data / ct-write / ct-scan-ticket) scoped per user by JWT.
 // ═══════════════════════════════════════════════════════════════════════════
-const APP_VERSION='0.9.94';
+const APP_VERSION='0.9.95';
 document.getElementById('version-tag').textContent='v'+APP_VERSION;
 
 // ── Crash reporter ─────────────────────────────────────────────────────────
@@ -3120,16 +3120,13 @@ function renderStatsBody(){
     const rtpCol=rtp==null?'var(--muted)':(rtp>=100?'var(--win)':'var(--gold)');
     main=`
     <div class="tile span2" style="text-align:center;">
-      <div class="na-label" style="justify-content:center;gap:10px;"><div class="t-label">${netLabel}</div>
+      <div class="t-label" style="letter-spacing:.6px;">RTP · return to player</div>
+      <div class="t-val" style="font-size:48px;color:${rtpCol};font-variant-numeric:tabular-nums;line-height:1.02;margin-top:1px;">${rtpStr}</div>
+      <div class="muted" style="font-size:12px;">cashed out ÷ bought in · ${st.session_count} sessions</div>
+      <div class="na-label" style="justify-content:center;gap:10px;margin-top:15px;"><div class="t-label">${netLabel}</div>
         <span class="na-toggle" data-na="lifetime"><button type="button" class="${lifetimeMode==='net'?'sel':''}" data-na-mode="net">Net</button><button type="button" class="${lifetimeMode==='avg'?'sel':''}" data-na-mode="avg">Avg</button></span></div>
-      <div class="t-val ${netClass(lifeVal)}" style="font-size:40px;">${signMoney(lifeVal)}</div>
-      <div class="muted" style="font-size:12px;">${st.session_count} sessions · ${money(st.total_bought_in)} in · ${money(st.total_cashed_out)} out</div>
-      <div style="margin-top:10px;display:flex;justify-content:center;">
-        <span style="display:inline-flex;align-items:center;gap:9px;background:var(--panel);border:1px solid var(--border);border-radius:999px;padding:6px 14px;">
-          <span style="font-size:10.5px;letter-spacing:.6px;text-transform:uppercase;color:var(--muted);">RTP</span>
-          <span style="font-size:20px;font-weight:800;color:${rtpCol};font-variant-numeric:tabular-nums;">${rtpStr}</span></span>
-      </div>
-      <div class="muted" style="font-size:10.5px;margin-top:5px;">return to player · cashed out ÷ bought in</div>
+      <div class="t-val ${netClass(lifeVal)}" style="font-size:24px;margin-top:1px;">${signMoney(lifeVal)}</div>
+      <div class="muted" style="font-size:11px;">${money(st.total_bought_in)} in · ${money(st.total_cashed_out)} out</div>
     </div>
     <div class="tile-grid" style="margin-top:10px;">
       <div class="tile"><div class="t-label">Biggest win</div><div class="t-val win">${signMoney(st.biggest_win)}</div></div>
