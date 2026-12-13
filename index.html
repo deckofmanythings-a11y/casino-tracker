@@ -982,7 +982,7 @@
 //  Supabase Auth (email/password) identity; Supabase Edge Functions
 //  (ct-whoami / ct-data / ct-write / ct-scan-ticket) scoped per user by JWT.
 // ═══════════════════════════════════════════════════════════════════════════
-const APP_VERSION='0.9.97';
+const APP_VERSION='0.9.98';
 document.getElementById('version-tag').textContent='v'+APP_VERSION;
 
 // ── Crash reporter ─────────────────────────────────────────────────────────
@@ -2862,7 +2862,7 @@ function openBonusSheet(sessionId){
 function openCashoutSheet(sessionId){
   const s=findSession(sessionId);
   const hasBankroll=!!(state.active_trip);
-  let dest=(s&&s.cashout_dest==='cashout')?'cashout':'bankroll';
+  let dest=hasBankroll?null:'bankroll';
   openSheet('Cash out',`
     <div class="muted" style="font-size:13px;margin-bottom:8px;">${esc(s?.game_name||'')} · bought in ${money(s?.buy_in_total)}</div>
     <label class="field">Cash-out amount</label>
@@ -2875,7 +2875,7 @@ function openCashoutSheet(sessionId){
     </div>
     <div class="muted" id="co-dest-hint" style="font-size:11px;margin-top:4px;"></div>`:''}
     <div class="sheet-actions"><button class="btn" data-close-sheet>Cancel</button>
-      <button class="btn primary" id="co-done">End session</button></div>
+      <button class="btn primary" id="co-done" ${hasBankroll?'disabled':''}>End session</button></div>
   `,()=>{
     const amt=document.getElementById('co-amt'),net=document.getElementById('co-net');
     applyCents(amt,usesCents(s?.category));
@@ -2883,11 +2883,12 @@ function openCashoutSheet(sessionId){
       net.className='';net.classList.add(netClass(n));}
     amt.addEventListener('input',recalc);amt.focus();recalc();
     const hint=document.getElementById('co-dest-hint');
+    const coBtn=document.getElementById('co-done');
     const paintDest=()=>{document.querySelectorAll('#co-dest button').forEach(x=>x.classList.toggle('sel',x.dataset.dest===dest));
-      if(hint)hint.textContent=dest==='cashout'?'Held aside — won’t fund buy-ins until you return it.':'Back into your playable Bankroll wallet.';};
+      if(hint)hint.textContent=dest==='cashout'?'Held aside — won’t fund buy-ins until you return it.':dest==='bankroll'?'Back into your playable Bankroll wallet.':'👉 Pick where the money goes to end the session.';
+      if(hasBankroll)coBtn.disabled=!dest;};
     document.querySelectorAll('#co-dest button').forEach(bt=>bt.addEventListener('click',()=>{dest=bt.dataset.dest;paintDest();}));
     paintDest();
-    const coBtn=document.getElementById('co-done');
     coBtn.addEventListener('click',async()=>{
       if(coBtn.disabled)return;
       coBtn.disabled=true;coBtn.textContent='Ending…';
