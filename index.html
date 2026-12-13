@@ -982,7 +982,7 @@
 //  Supabase Auth (email/password) identity; Supabase Edge Functions
 //  (ct-whoami / ct-data / ct-write / ct-scan-ticket) scoped per user by JWT.
 // ═══════════════════════════════════════════════════════════════════════════
-const APP_VERSION='0.9.96';
+const APP_VERSION='0.9.97';
 document.getElementById('version-tag').textContent='v'+APP_VERSION;
 
 // ── Crash reporter ─────────────────────────────────────────────────────────
@@ -1063,6 +1063,7 @@ let lastJackpots=[];
 let statsData=null;
 let bonusShown=3;
 let showDoneComps=false; // Comps list: used/expired are hidden by default, this reveals them
+let showDoneHits=false; // Hit List: completed items are hidden by default, this reveals them
 let compsView='list'; // Comps tab: 'list' (default, person-grouped) | 'calendar' (month grid of $ comp value)
 let compExCasinos=new Set(), compExPeople=new Set(); // Calendar filters: EXCLUDED casinos/people (empty = all in)
 let compCalMonth=null; // Calendar month cursor {y,m(1-12)}; set lazily to the month of state.today
@@ -4039,8 +4040,11 @@ function renderHitlist(){
   }else{
     html+=`<div class="hl-list">${active.map(hitlistCard).join('')||'<div class="muted" style="font-size:13px;padding:6px 2px;">Everything’s checked off — nice. 🎯</div>'}</div>`;
     if(done.length){
-      html+=`<div class="hl-done-head"><span>Done · ${done.length}</span><button class="hl-clear" id="hl-clear">Clear done</button></div>
-        <div class="hl-list">${done.map(hitlistCard).join('')}</div>`;
+      html+=`<div class="hl-done-head"><span>Done · ${done.length}</span>
+        <span style="display:flex;align-items:center;gap:16px;">
+          <button class="hl-clear" id="hl-togdone" style="color:var(--gold);">${showDoneHits?'Hide':'Show'}</button>
+          <button class="hl-clear" id="hl-clear">Clear done</button></span></div>`;
+      if(showDoneHits)html+=`<div class="hl-list">${done.map(hitlistCard).join('')}</div>`;
     }
   }
   body.innerHTML=html;
@@ -4048,6 +4052,7 @@ function renderHitlist(){
   body.querySelector('#hl-add')?.addEventListener('click',openHitlistAddSheet);
   body.querySelector('#hl-add-goal')?.addEventListener('click',openAddGoalSheet);
   body.querySelector('#hl-clear')?.addEventListener('click',clearHitlistDone);
+  body.querySelector('#hl-togdone')?.addEventListener('click',()=>{showDoneHits=!showDoneHits;renderHitlist();});
   const find=id=>(state.hitlist||[]).find(x=>x.id===id);
   body.querySelectorAll('[data-hlplay]').forEach(el=>el.addEventListener('click',()=>{const it=find(el.dataset.hlplay);if(it)startFromHitlist(it);}));
   body.querySelectorAll('[data-hldel]').forEach(el=>el.addEventListener('click',()=>removeHitlist(el.dataset.hldel)));
