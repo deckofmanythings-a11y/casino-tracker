@@ -442,13 +442,16 @@
   .jp-row .tb-mult{font-weight:800;color:var(--gold);min-width:60px;font-size:16px;}
 
   /* ── Bottom sheet / modal ───────────────────────────────── */
-  #sheet{position:fixed;inset:0;z-index:100;display:none;align-items:flex-end;justify-content:center;
-    background:rgba(0,0,0,.55);backdrop-filter:blur(3px);}
+  /* Height pinned to the DYNAMIC viewport (dvh), not 100vh: on iOS 100vh is the tall
+     toolbars-hidden viewport, so a bottom-anchored sheet capped at 100vh lands its top
+     (and the X) behind the top chrome. dvh tracks the visible area so the X stays reachable. */
+  #sheet{position:fixed;left:0;right:0;top:0;height:100vh;height:100dvh;z-index:100;display:none;
+    align-items:flex-end;justify-content:center;background:rgba(0,0,0,.55);backdrop-filter:blur(3px);}
   #sheet.show{display:flex;}
   /* Cap below the top safe area so a tall sheet never slides its close (X) under the notch/Island. */
   .sheet-panel{width:100%;max-width:520px;background:var(--panel);border:1px solid var(--border);
     border-radius:20px 20px 0 0;padding:18px 16px calc(20px + var(--safe-bottom));
-    max-height:calc(100vh - var(--top-inset) - 8px);overflow:hidden;
+    max-height:calc(100vh - var(--top-inset) - 8px);max-height:calc(100dvh - var(--top-inset) - 8px);overflow:hidden;
     position:relative;display:flex;flex-direction:column;
     box-shadow:0 -10px 40px rgba(0,0,0,.5);animation:slideUp .22s ease;}
   /* Only the body scrolls, so the grip/title and the X stay put and always reachable. */
@@ -979,7 +982,7 @@
 //  Supabase Auth (email/password) identity; Supabase Edge Functions
 //  (ct-whoami / ct-data / ct-write / ct-scan-ticket) scoped per user by JWT.
 // ═══════════════════════════════════════════════════════════════════════════
-const APP_VERSION='0.9.95';
+const APP_VERSION='0.9.96';
 document.getElementById('version-tag').textContent='v'+APP_VERSION;
 
 // ── Crash reporter ─────────────────────────────────────────────────────────
