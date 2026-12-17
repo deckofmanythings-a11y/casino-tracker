@@ -233,6 +233,10 @@
   .bt-denoms{display:flex;flex-wrap:wrap;gap:6px;}
   .bt-denom{font-size:13px;font-weight:800;padding:7px 12px;border-radius:999px;border:1px solid var(--border);background:var(--panel2);color:var(--muted);cursor:pointer;min-width:46px;}
   .bt-denom.sel{background:color-mix(in srgb,var(--gold) 20%,var(--panel));border-color:var(--gold-dim);color:var(--gold-dim);}
+  .bt-level{font-size:13px;font-weight:800;padding:7px 12px;border-radius:999px;border:1px solid var(--border);background:var(--panel2);color:var(--muted);cursor:pointer;min-width:40px;}
+  .bt-level.sel{background:color-mix(in srgb,var(--gold) 20%,var(--panel));border-color:var(--gold-dim);color:var(--gold-dim);}
+  .bt-level-add{font-size:13px;font-weight:700;padding:7px 10px;border-radius:999px;border:1px dashed var(--border);background:transparent;color:var(--muted);width:76px;text-align:center;}
+  .bt-level-add:focus{outline:none;border-color:var(--gold-dim);color:var(--text);}
   /* Attack-ladder PICKER: a swipeable carousel of machine cards (denoms + bet levels), so you
      match the physical machine by sight instead of by name. Centred card = the selection. */
   .ladpick{position:relative;margin-top:6px;}
@@ -990,7 +994,7 @@
 //  Supabase Auth (email/password) identity; Supabase Edge Functions
 //  (ct-whoami / ct-data / ct-write / ct-scan-ticket) scoped per user by JWT.
 // ═══════════════════════════════════════════════════════════════════════════
-const APP_VERSION='0.9.99';
+const APP_VERSION='0.9.100';
 document.getElementById('version-tag').textContent='v'+APP_VERSION;
 
 // ── Crash reporter ─────────────────────────────────────────────────────────
@@ -1387,6 +1391,16 @@ function customProfiles(){const m={};(state.bet_profiles||[]).forEach(p=>{
   m[p.key]={label:p.label||p.key,short:p.short||p.label||p.key,note:p.note||'',pref:p.pref||'denom',tiers:p.tiers,custom:true,id:p.id};});return m;}
 // Every machine table is user data; there are no hard-coded tables to merge in.
 function allProfiles(){return customProfiles();}
+// Palette of credit bet-levels for the Ladder builder chips: every distinct level found across the
+// user's existing ladders, plus any `extra` (the levels of the tier being edited, so odd/scanned
+// values never get dropped). Falls back to a sensible baseline only when nothing exists yet.
+function betLevelPalette(extra){
+  const s=new Set();
+  (state.bet_profiles||[]).forEach(p=>(p&&p.tiers||[]).forEach(t=>(t&&t.levels||[]).forEach(c=>{const n=num(c);if(n>0)s.add(n);})));
+  (extra||[]).forEach(c=>{const n=num(c);if(n>0)s.add(n);});
+  if(!s.size)[1,2,3,5,8,10,20,25,40,50,80,88,100,150,200,225,250,300,375,500,750].forEach(n=>s.add(n));
+  return [...s].sort((a,b)=>a-b);
+}
 // Keys of every machine table, sorted alphabetically by name (so the manager list and the ladder
 // dropdowns show the added ladders A→Z). Case-insensitive, number-aware.
 function profileKeys(){const m=allProfiles();
@@ -4758,11 +4772,12 @@ function openRecoverySheet(){
 function openBetTableBuilder(profile,returnTo){
   const tierCard=(tier)=>{const sel=new Set((tier&&tier.denoms||[]).map(num));
     const chips=DENOM_PALETTE.map(d=>`<button type="button" class="bt-denom${sel.has(d)?' sel':''}" data-denom="${d}">${ladderDenom(d)}</button>`).join('');
-    const levels=(tier&&tier.levels)?tier.levels.join(' '):'';
+    const lsel=new Set((tier&&tier.levels||[]).map(num));
+    const lchips=betLevelPalette(tier&&tier.levels).map(v=>`<button type="button" class="bt-level${lsel.has(v)?' sel':''}" data-level="${v}">${v}</button>`).join('');
     return `<div class="bt-tier"><div class="bt-tier-h"><span>Denominations</span><button type="button" class="bt-tier-x" data-tier-rm aria-label="Remove group">✕</button></div>
       <div class="bt-denoms">${chips}</div>
       <label class="field" style="margin-top:8px;">Bet levels for these denoms (credits)</label>
-      <input class="bt-levels" inputmode="text" placeholder="75 150 225 375 750 (space or comma)" value="${esc(levels)}"></div>`;};
+      <div class="bt-denoms bt-levels">${lchips}<input type="text" class="bt-level-add" inputmode="numeric" placeholder="＋ add" aria-label="Add a bet level"></div></div>`;};
   const startTiers=(profile&&profile.tiers&&profile.tiers.length)?profile.tiers:[{denoms:[],levels:[]}];
   openSheet(profile&&profile.id?'Edit bet table':'New bet table',`
     <div class="muted" style="font-size:12px;margin-bottom:8px;">Enter a machine's bet menu — the denominations and the credit bet levels you can pick. The ladder rebuilds to the best bet this machine offers near each rung (using your “what's better” pick below) and keeps rungs distinct wherever the menu allows.</div>
@@ -4798,7 +4813,7 @@ function openBetTableBuilder(profile,returnTo){
     const readProfile=()=>{const tiers=[];
       tiersEl.querySelectorAll('.bt-tier').forEach(tc=>{
         const denoms=[...tc.querySelectorAll('.bt-denom.sel')].map(x=>parseFloat(x.dataset.denom));
-        const levels=(tc.querySelector('.bt-levels').value.match(/\d+(?:\.\d+)?/g)||[]).map(Number).filter(n=>n>0);
+        const levels=[...tc.querySelectorAll('.bt-level.sel')].map(x=>parseFloat(x.dataset.level)).filter(n=>n>0);
         if(denoms.length&&levels.length)tiers.push({denoms,levels});});
       return {label:(document.getElementById('bt-name').value.trim()||'Machine'),note:document.getElementById('bt-note').value.trim(),pref:selPref,tiers};};
     const refresh=()=>{document.getElementById('bt-preview').innerHTML=ladderPreviewHTML(readProfile());};
@@ -4808,8 +4823,18 @@ function openBetTableBuilder(profile,returnTo){
     document.getElementById('bt-add-tier').addEventListener('click',addTier);
     tiersEl.addEventListener('click',e=>{
       const dn=e.target.closest('.bt-denom');if(dn){dn.classList.toggle('sel');refresh();return;}
+      const lv=e.target.closest('.bt-level');if(lv){lv.classList.toggle('sel');refresh();return;}
       const rm=e.target.closest('[data-tier-rm]');if(rm){if(tiersEl.querySelectorAll('.bt-tier').length>1)rm.closest('.bt-tier').remove();else toast('Keep at least one group.');refresh();}});
-    tiersEl.addEventListener('input',e=>{if(e.target.classList.contains('bt-levels'))refresh();});
+    const addLevelFromInput=inp=>{
+      const v=parseFloat((inp.value||'').replace(/[^\d.]/g,''));inp.value='';
+      if(!(v>0)){refresh();return;}
+      const wrap=inp.closest('.bt-levels');
+      let chip=[...wrap.querySelectorAll('.bt-level')].find(c=>Math.abs(parseFloat(c.dataset.level)-v)<1e-9);
+      if(chip)chip.classList.add('sel');
+      else{chip=document.createElement('button');chip.type='button';chip.className='bt-level sel';chip.dataset.level=String(v);chip.textContent=String(v);wrap.insertBefore(chip,inp);}
+      refresh();};
+    tiersEl.addEventListener('keydown',e=>{if(e.target.classList.contains('bt-level-add')&&e.key==='Enter'){e.preventDefault();addLevelFromInput(e.target);}});
+    tiersEl.addEventListener('change',e=>{if(e.target.classList.contains('bt-level-add'))addLevelFromInput(e.target);});
     refresh();
     const scanBtn=document.getElementById('bt-scan');
     if(scanBtn){const fileInput=document.getElementById('bt-scan-file');
