@@ -562,6 +562,12 @@
   .rl-tbl tr.rl-now .rl-dn,.rl-tbl tr.rl-now .rl-bet{color:var(--on-gold);}
   .rl-tbl tr.rl-now td:first-child{border-radius:9px 0 0 9px;}
   .rl-tbl tr.rl-now td:last-child{border-radius:0 9px 9px 0;}
+  .cs-plan td:first-child,.cs-plan th:first-child{color:var(--muted);font-weight:600;}
+  .cs-grid td,.cs-grid th{font-size:11px;padding:7px 6px;}
+  .cs-sec{font-size:11px;letter-spacing:.5px;text-transform:uppercase;color:var(--muted);font-weight:700;margin:18px 2px 2px;}
+  .cs-warn{background:color-mix(in srgb,var(--loss) 14%,var(--panel));border:1px solid color-mix(in srgb,var(--loss) 40%,var(--border));color:var(--loss);border-radius:10px;padding:9px 12px;font-size:12.5px;font-weight:600;margin-top:12px;}
+  .cs-note{background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:9px 12px;font-size:12px;color:var(--text);margin-top:10px;}
+  .cs-fine{font-size:11px;color:var(--faint);margin-top:14px;line-height:1.5;}
 
   /* ── Bottom nav ─────────────────────────────────────────── */
   #nav{flex:0 0 auto;z-index:50;display:flex;justify-content:center;
@@ -928,7 +934,9 @@
     <button class="btn btn-lg" data-planner>🎯 Session Planner</button>
     <div class="muted" style="font-size:12px;margin:5px 2px 12px;">Size your budget against your time — or your bet against your budget.</div>
     <button class="btn btn-lg" data-recovery>🪜 Recovery Ladder</button>
-    <div class="muted" style="font-size:12px;margin:5px 2px 0;">Down on a machine? Get the bet that lets one typical bonus claw you back over your buy-in.</div>
+    <div class="muted" style="font-size:12px;margin:5px 2px 12px;">Down on a machine? Get the bet that lets one typical bonus claw you back over your buy-in.</div>
+    <button class="btn btn-lg" data-cruise>🚢 Cruise &amp; Strike</button>
+    <div class="muted" style="font-size:12px;margin:5px 2px 0;">Split your roll into small Cruise bets (wins locked away) and one short Strike burst. Sizes both from your bankroll and time.</div>
   </div>
 
   <!-- ── HIT LIST ──────────────────────────────────────────── -->
@@ -994,7 +1002,7 @@
 //  Supabase Auth (email/password) identity; Supabase Edge Functions
 //  (ct-whoami / ct-data / ct-write / ct-scan-ticket) scoped per user by JWT.
 // ═══════════════════════════════════════════════════════════════════════════
-const APP_VERSION='0.9.100';
+const APP_VERSION='0.9.101';
 document.getElementById('version-tag').textContent='v'+APP_VERSION;
 
 // ── Crash reporter ─────────────────────────────────────────────────────────
@@ -2436,6 +2444,7 @@ document.addEventListener('click',e=>{
   else if(e.target.closest('[data-bet-tables]'))openBetTablesSheet();
   else if(e.target.closest('[data-planner]'))openPlannerSheet();
   else if(e.target.closest('[data-recovery]'))openRecoverySheet();
+  else if(e.target.closest('[data-cruise]'))openCruiseStrikeSheet();
   else if(e.target.closest('[data-copy-jackpots]'))copyJackpots(lastJackpots);
 });
 
@@ -4762,6 +4771,132 @@ function openRecoverySheet(){
       }
       host.innerHTML=card+tbl;
     }
+    compute();
+  });
+}
+
+// ── Cruise & Strike bet planner (design: Cassandra) ─────────────────────────
+// Split the roll: a big CRUISE wallet rides small bets for the whole session (wins locked away,
+// never replayed); a small STRIKE wallet is one short burst of big bets at the end. This sizes both
+// from the bankroll and planned length. Pure arithmetic — no RNG. Live in-session tracking (stop
+// prompts, no-refill, chase warnings, saving a run to history) is a separate, larger piece.
+const CS_CRUISE_SPINS={1:400,2:700,3:950,4:1200};   // cruise spin targets by session length (tunable)
+const CS_STRIKE_SPINS=25;
+const CS_BETS=[0.25,0.40,0.50,0.60,0.75,0.88,1.00,1.20,1.25,1.50,1.76,2.00,2.50,3.00,3.75,4.00,5.00,6.00,7.50,8.00,10,12,15,20,25,30,40,50,75,100];
+const csRound2=n=>Math.round(n*100)/100;
+function csSnap(target){if(!(target>0))return 0;let best=0;for(const b of CS_BETS){if(b<=target+1e-9)best=b;else break;}return best;}
+function csParseMachine(text){
+  if(!text||!text.trim())return null;
+  let o;try{o=JSON.parse(text);}catch(_){return null;}
+  if(!o||!Array.isArray(o.denoms)||!Array.isArray(o.betLevels))return null;
+  const denoms=o.denoms.map(num).filter(d=>d>0);
+  const betLevels=o.betLevels.map((lv,i)=>typeof lv==='number'?{label:'Bet '+(i+1),credits:num(lv)}:{label:(lv&&lv.label)||('Bet '+(i+1)),credits:num(lv&&lv.credits)}).filter(lv=>lv.credits>0);
+  if(!denoms.length||!betLevels.length)return null;
+  return {denoms,betLevels,preferLowestBetLevel:!!o.preferLowestBetLevel};
+}
+// Pick the machine setting whose dollars is the highest at or below `target`. Tie on dollars:
+// preferLowestBetLevel → lowest bet level, then highest denom; else highest denom. None at/below
+// the target → cheapest option, flagged under:false (caller shows the bankroll warning).
+function csMachineSnap(machine,target){
+  const opts=[];
+  machine.denoms.forEach(dn=>machine.betLevels.forEach((lv,li)=>opts.push({denom:dn,label:lv.label,credits:lv.credits,level:li,dollars:csRound2(dn*lv.credits)})));
+  if(!opts.length)return null;
+  const below=opts.filter(o=>o.dollars<=target+1e-9);
+  const pool=below.length?below:opts;
+  const maxD=Math.max(...pool.map(o=>o.dollars));
+  let cands=pool.filter(o=>Math.abs(o.dollars-maxD)<1e-9);
+  if(machine.preferLowestBetLevel){const minLvl=Math.min(...cands.map(o=>o.level));cands=cands.filter(o=>o.level===minLvl).sort((a,b)=>b.denom-a.denom);}
+  else cands.sort((a,b)=>b.denom-a.denom||a.level-b.level);
+  return {...cands[0],under:below.length>0};
+}
+function csMachineLabel(m){return `${ladderDenom(m.denom)} · ${m.label} (${money(m.dollars)})`;}
+function csGridHTML(userBank,share,sSpins){
+  const steps=[];for(let b=500;b<=5000;b+=500)steps.push(b);
+  const uB=Math.round(userBank);
+  if(uB>0&&!steps.includes(uB))steps.push(uB);
+  steps.sort((a,b)=>a-b);
+  const cols=[1,2,4];
+  const cell=(bk,h)=>{const sw=csRound2(bk*share),cw=bk-sw;const cb=csSnap(cw/(CS_CRUISE_SPINS[h]||700));const sb=share>0?csSnap(sw/sSpins):0;
+    const c=cb>0?money(cb):'—';return share>0?`${c} / ${sb>0?money(sb):'—'}`:c;};
+  const head=`<thead><tr><th>Bankroll</th>${cols.map(h=>`<th class="r">${h}h</th>`).join('')}</tr></thead>`;
+  const rows=steps.map(bk=>`<tr${bk===uB?' class="rl-now"':''}><td>${money(bk)}</td>${cols.map(h=>`<td class="r">${cell(bk,h)}</td>`).join('')}</tr>`).join('');
+  return `<div class="cs-sec">Bankroll grid · Cruise / Strike bet</div><table class="rl-tbl cs-grid">${head}<tbody>${rows}</tbody></table>`;
+}
+let csState={bankroll:1000,hours:2,strikeShare:0.25,strikeSpins:CS_STRIKE_SPINS,lockGoal:'',machineText:''};
+function openCruiseStrikeSheet(){
+  const tt=state.active_trip_totals;
+  const roll=(tt&&tt.bankroll_wallet>0)?Math.round(tt.bankroll_wallet):1000;
+  csState={bankroll:roll,hours:2,strikeShare:0.25,strikeSpins:CS_STRIKE_SPINS,lockGoal:'',machineText:''};
+  const hoursSeg=[1,2,3,4].map(h=>`<button type="button" data-hrs="${h}">${h}h</button>`).join('');
+  const shareSeg=[['0','0%'],['0.1','10%'],['0.25','25%'],['0.4','40%'],['0.5','50%']].map(([v,l])=>`<button type="button" data-share="${v}">${l}</button>`).join('');
+  openSheet('Cruise & Strike',`
+    <div class="pl-intro">Split your roll into two wallets. <b>Cruise</b> (most of it) rides small bets for the whole session — every win goes to <b>Lock-up</b> and is never replayed. <b>Strike</b> (the rest) is one short burst of big bets at the end or on a good setup. Lock-up is one-way: money only leaves it at final cash-out.</div>
+
+    <label class="field">Bankroll for this session</label>
+    <div class="money-input"><span class="dollar">$</span><input id="cs-bank" inputmode="decimal" value="${roll}"></div>
+
+    <label class="field">Session length</label>
+    <div class="seg" id="cs-hrs">${hoursSeg}</div>
+
+    <label class="field">Strike share <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--faint);">— portion saved for the big burst</span></label>
+    <div class="seg" id="cs-share">${shareSeg}</div>
+
+    <div id="cs-result"></div>
+
+    <details class="pl-math" style="margin-top:14px;"><summary>Advanced</summary><div class="pl-math-in">
+      <label class="field" style="margin-top:0;">Strike spins</label>
+      <input id="cs-sspins" inputmode="numeric" value="${CS_STRIKE_SPINS}">
+      <label class="field">Lock-up goal (win locked at…)</label>
+      <div class="money-input"><span class="dollar">$</span><input id="cs-lock" inputmode="decimal" placeholder="default ½ of bankroll"></div>
+      <label class="field">Snap to a machine (optional)</label>
+      <textarea id="cs-machine" rows="5" placeholder='{"denoms":[0.01,0.02,0.05,0.10],"betLevels":[{"label":"Bet 1","credits":75},{"label":"Bet 10","credits":750}],"preferLowestBetLevel":true}' style="width:100%;font-family:monospace;font-size:11px;box-sizing:border-box;"></textarea>
+      <div class="pl-res-sub" style="margin-top:4px;">Paste a machine's denoms and bet levels (credits) to get the exact setting to pick. Leave blank to plan from common bets.</div>
+    </div></details>
+
+    <div class="cs-fine">Bets are planned from a simulated 92% RTP slot. Real machines vary. Not financial advice.</div>
+  `,()=>{
+    const $=id=>document.getElementById(id);
+    const paint=(wrap,key,val)=>wrap&&wrap.querySelectorAll('button').forEach(b=>b.classList.toggle('sel',b.dataset[key]===String(val)));
+    function compute(){
+      const host=$('cs-result');if(!host)return;
+      const bank=csState.bankroll;
+      if(!(bank>0)){host.innerHTML='<div class="pl-res-sub" style="margin-top:14px;">Enter a bankroll above.</div>';return;}
+      const h=csState.hours, cSpins=CS_CRUISE_SPINS[h]||700, share=csState.strikeShare, strikeOn=share>0;
+      const sSpins=csState.strikeSpins>0?csState.strikeSpins:CS_STRIKE_SPINS;
+      const strikeWallet=csRound2(bank*share), cruiseWallet=csRound2(bank-strikeWallet);
+      const cruiseTarget=cruiseWallet/cSpins, strikeTarget=strikeOn?strikeWallet/sSpins:0;
+      const cruiseBet=csSnap(cruiseTarget), strikeBet=strikeOn?csSnap(strikeTarget):0;
+      const cruiseSpinsA=cruiseBet>0?Math.floor(cruiseWallet/cruiseBet):0;
+      const strikeSpinsA=strikeBet>0?Math.floor(strikeWallet/strikeBet):0;
+      const lockGoal=(csState.lockGoal!==''&&num(csState.lockGoal)>0)?num(csState.lockGoal):csRound2(bank*0.5);
+      const machine=csParseMachine(csState.machineText);
+      const mCruise=machine?csMachineSnap(machine,cruiseTarget):null;
+      const mStrike=(machine&&strikeOn)?csMachineSnap(machine,strikeTarget):null;
+      let warn='';
+      if(cruiseBet<=0)warn+=`<div class="cs-warn">Bankroll too small for this session length. Shorten the session or lower the Strike share.</div>`;
+      if(strikeOn&&strikeBet>0&&cruiseBet>0&&strikeBet<=cruiseBet*4)warn+=`<div class="cs-warn" style="color:var(--gold-dim);border-color:var(--gold-dim);background:color-mix(in srgb,var(--gold) 12%,var(--panel));">Strike is barely bigger than Cruise. Consider a 0% share (Always Small).</div>`;
+      if(machine&&mCruise&&!mCruise.under)warn+=`<div class="cs-warn">This machine's smallest bet is above the Cruise target — the setting shown is its cheapest option.</div>`;
+      const col=(v)=>strikeOn?`<td class="r">${v}</td>`:'';
+      const mRow=machine?`<tr><td>Machine</td><td class="r">${mCruise?csMachineLabel(mCruise):'—'}</td>${strikeOn?`<td class="r">${mStrike?csMachineLabel(mStrike):'—'}</td>`:''}</tr>`:'';
+      const head=`<thead><tr><th></th><th class="r">Cruise</th>${strikeOn?'<th class="r">Strike</th>':''}</tr></thead>`;
+      const body=`
+        <tr><td>Wallet</td><td class="r">${money(cruiseWallet)}</td>${col(money(strikeWallet))}</tr>
+        <tr><td>Bet / spin</td><td class="r rl-bet">${cruiseBet>0?money(cruiseBet):'—'}</td>${col(strikeBet>0?money(strikeBet):'—')}</tr>
+        ${mRow}
+        <tr><td>Spins</td><td class="r">${cruiseSpinsA.toLocaleString()}</td>${col(strikeSpinsA.toLocaleString())}</tr>`;
+      const plan=`<table class="rl-tbl cs-plan">${head}<tbody>${body}</tbody></table>`;
+      const lockLine=`<div class="cs-note">🔒 <b>Win locked</b> once your profit reaches <b>+${money(lockGoal)}</b> — the plan says take it home from there.</div>`;
+      host.innerHTML=warn+plan+lockLine+csGridHTML(bank,share,sSpins);
+    }
+    const bankIn=$('cs-bank');applyCents&&applyCents(bankIn,false);
+    bankIn.addEventListener('input',()=>{csState.bankroll=num(bankIn.value);compute();});
+    $('cs-hrs').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{csState.hours=Number(b.dataset.hrs);paint($('cs-hrs'),'hrs',csState.hours);compute();}));
+    $('cs-share').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{csState.strikeShare=Number(b.dataset.share);paint($('cs-share'),'share',csState.strikeShare);compute();}));
+    $('cs-sspins').addEventListener('input',()=>{csState.strikeSpins=Math.max(1,Math.round(num($('cs-sspins').value)||CS_STRIKE_SPINS));compute();});
+    $('cs-lock').addEventListener('input',()=>{csState.lockGoal=$('cs-lock').value.trim();compute();});
+    $('cs-machine').addEventListener('input',()=>{csState.machineText=$('cs-machine').value;compute();});
+    paint($('cs-hrs'),'hrs',csState.hours);
+    paint($('cs-share'),'share',csState.strikeShare);
     compute();
   });
 }
