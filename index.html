@@ -1033,7 +1033,7 @@
 //  Supabase Auth (email/password) identity; Supabase Edge Functions
 //  (ct-whoami / ct-data / ct-write / ct-scan-ticket) scoped per user by JWT.
 // ═══════════════════════════════════════════════════════════════════════════
-const APP_VERSION='0.9.102';
+const APP_VERSION='0.9.103';
 document.getElementById('version-tag').textContent='v'+APP_VERSION;
 
 // ── Crash reporter ─────────────────────────────────────────────────────────
@@ -2284,7 +2284,8 @@ function renderToday(){
       <div class="tb-label">💰 Bankroll${t.casino?' · '+esc(t.casino):''}</div>
       <div class="tb-pocket ${netClass(tt.net)}">${money(tt.bankroll_wallet)}</div>
       <div class="tb-sub">net ${signMoney(tt.net)}${stash}${num(tt.pocketed)>0.001?` · 🏦 ${money(tt.pocketed)} pocketed`:''}</div>
-    </div>`;
+    </div>`+csBoardHTML(t,tt);
+    bindCsBoard(tb);
   }else tb.innerHTML='';
 
   // Fast select
@@ -2373,7 +2374,6 @@ function renderActiveCard(s,carry){
       <button class="btn primary" data-cashout="${s.id}">Cash out</button>
     </div>
     ${s.category==='slot'?ladderWidget(s):''}
-    ${isSlotty(s.category)?csTrackerWidget(s):''}
     ${bonuses.length?`<div class="bonus-list">${bonuses.map(b=>bonusRow(b)).join('')}</div>`:''}
     ${hitHtml}
     ${s.strategy?`<div class="sc-notes"><b style="font-style:normal;">Strategy:</b> ${esc(s.strategy)}</div>`:''}
@@ -2419,7 +2419,6 @@ function bindActiveCards(){
   }));
   w.querySelectorAll('[data-schtoggle]').forEach(el=>el.addEventListener('click',()=>toggleHitChallengeFromSession(el.dataset.schtoggle,el.dataset.schid)));
   w.querySelectorAll('[data-ladder]').forEach(el=>{const s=findSession(el.dataset.ladder);if(s)bindLadder(el,s);});
-  bindCsTracker(w);
   w.querySelectorAll('[data-delbonus]').forEach(b=>b.addEventListener('click',async()=>{
     const r=await api('ct-write',{action:'delete-bonus',id:b.dataset.delbonus});afterWrite(r);}));
   w.querySelectorAll('[data-jptoggle]').forEach(el=>el.addEventListener('click',async()=>{
@@ -2795,7 +2794,6 @@ function openEditSession(id){
     ${isSlotty(s.category)?`<label class="field">Bonuses</label>
       <div id="e-bonuses"></div>
       <button class="btn" id="e-addbonus" style="margin-top:8px;">✨ Log a bonus</button>`:''}
-    ${s.cs?`<label class="field">Cruise &amp; Strike</label>${csRecapHTML(s)}`:''}
     <div class="sheet-actions">
       <button class="btn danger" id="e-del">Delete</button>
       <button class="btn primary" id="e-save">Save</button>
@@ -3394,7 +3392,8 @@ function renderBankroll(){
         <button class="btn" id="bk-switch2">📍 Switch casino</button>
       </div>
       <button class="btn danger" style="width:100%;margin-top:10px;" id="bk-close">End bankroll</button>
-    </div>`;
+    </div>`+csBoardHTML(t,tt);
+    bindCsBoard(body);
     document.getElementById('bk-add').addEventListener('click',()=>openAddFundsSheet(t));
     document.getElementById('bk-stakeout').addEventListener('click',()=>openStakeOutSheet(t));
     document.getElementById('bk-tocashout').addEventListener('click',()=>openMoveSheet(t,tt,'aside'));
@@ -3466,6 +3465,7 @@ function openMoveSheet(t,tt,dir){ // dir 'aside' = Bankroll→Lock Up
   `,()=>{const amt=document.getElementById('mv-amt');amt.focus();
     document.getElementById('mv-go').addEventListener('click',async()=>{
       if(num(amt.value)<=0)return;
+      if(dir!=='aside'&&!await csRefillGuard(t))return;
       afterWrite(await api('ct-write',{action:'bankroll-move',trip_id:t.id,to:dir==='aside'?'cashout':'bankroll',amount:amt.value}));});
   });
 }
@@ -3477,6 +3477,7 @@ function openReturnAllSheet(t,tt){
       <button class="btn primary" id="ra-go">Return ${money(amt)}</button></div>
   `,()=>{document.getElementById('ra-go').addEventListener('click',async()=>{
       if(amt<=0.001)return;
+      if(!await csRefillGuard(t))return;
       afterWrite(await api('ct-write',{action:'bankroll-move',trip_id:t.id,to:'bankroll',amount:amt}));});
   });
 }
@@ -4854,12 +4855,11 @@ function csGridHTML(userBank,share,sSpins){
   return `<div class="cs-sec">Bankroll grid · Cruise / Strike bet</div><table class="rl-tbl cs-grid">${head}<tbody>${rows}</tbody></table>`;
 }
 let csState={bankroll:1000,hours:2,strikeShare:0.25,strikeSpins:CS_STRIKE_SPINS,lockGoal:'',machineKey:''};
-// The planner sheet. `sessionId` (optional) turns it into an attach flow: a "Track this session"
-// button that writes the plan onto the session and starts the live tracker on its Today card.
-function openCruiseStrikeSheet(sessionId){
-  const sess=sessionId?findSession(sessionId):null;
-  const tt=state.active_trip_totals;
-  const roll=(tt&&tt.bankroll_wallet>0)?Math.round(tt.bankroll_wallet):(sess&&num(sess.buy_in_total)>0?Math.round(num(sess.buy_in_total)):1000);
+// The planner sheet. With an active bankroll it shows a "Track on this bankroll" button that
+// writes the plan onto the trip; the live board then rides the real buy-in/cash-out ledger.
+function openCruiseStrikeSheet(){
+  const trip=state.active_trip, tt=state.active_trip_totals;
+  const roll=(tt&&tt.bankroll_wallet>0)?Math.round(tt.bankroll_wallet):1000;
   csState={bankroll:roll,hours:2,strikeShare:0.25,strikeSpins:CS_STRIKE_SPINS,lockGoal:'',machineKey:''};
   let lastPlan=null;   // the most recent computed plan, read by the attach button
   const hoursSeg=[1,2,3,4].map(h=>`<button type="button" data-hrs="${h}">${h}h</button>`).join('');
@@ -4867,17 +4867,19 @@ function openCruiseStrikeSheet(sessionId){
   const keys=profileKeys();
   const machineSeg=[`<button type="button" data-mk="">Common bets</button>`]
     .concat(keys.map(k=>`<button type="button" data-mk="${esc(k)}">${esc(getProfile(k).short||k)}</button>`)).join('');
-  openSheet(sess?'Cruise & Strike — track':'Cruise & Strike',`
-    <div class="pl-intro">Split your roll into two wallets. <b>Cruise</b> (most of it) rides small bets for the whole session — every win goes to <b>Lock-up</b> and is never replayed. <b>Strike</b> (the rest) is one short burst of big bets at the end or on a good setup. Lock-up is one-way: money only leaves it at final cash-out.</div>
-    ${sess?`<div class="cs-note" style="margin-top:0;">Tracking <b>${esc(sess.game_name)}</b>. The plan locks in when you tap <b>Track this session</b>.</div>`:''}
+  const hasPlan=trip&&trip.cs;
+  openSheet(trip?'Cruise & Strike — bankroll':'Cruise & Strike',`
+    <div class="pl-intro">Split your bankroll into two parts. <b>Cruise</b> (most of it) rides small bets; when you're up, <b>Set aside</b> the winnings into Lock Up so you won't re-bet them. <b>Strike</b> (the rest) is held back for one short burst of big bets. It all rides your real bankroll — your buy-ins and cash-outs move the numbers, no spin logging.</div>
+    ${trip?`<div class="cs-note" style="margin-top:0;">Plans the <b>${esc(trip.casino||trip.name||'active')}</b> bankroll${hasPlan?` — <b>replaces</b> the current plan`:''}. Locks in when you tap <b>Track on this bankroll</b>.</div>`
+      :`<div class="cs-warn">No active bankroll. Start one on the Bankroll tab to track a plan — this is a calculator for now.</div>`}
 
-    <label class="field">Bankroll for this session</label>
+    <label class="field">Bankroll to plan</label>
     <div class="money-input"><span class="dollar">$</span><input id="cs-bank" inputmode="decimal" value="${roll}"></div>
 
     <label class="field">Session length</label>
     <div class="seg" id="cs-hrs">${hoursSeg}</div>
 
-    <label class="field">Strike share <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--faint);">— portion saved for the big burst</span></label>
+    <label class="field">Strike share <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--faint);">— portion held back for the big burst</span></label>
     <div class="seg" id="cs-share">${shareSeg}</div>
 
     <label class="field">Snap to one of your bet tables <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--faint);">— optional</span></label>
@@ -4885,7 +4887,7 @@ function openCruiseStrikeSheet(sessionId){
     ${keys.length?`<div class="pl-res-sub" style="margin-top:4px;">Pick a saved ladder to get the exact denom &amp; credits to set on the machine. “Common bets” plans from standard bet sizes.</div>`
       :`<div class="pl-res-sub" style="margin-top:4px;">No saved bet tables yet — build one in the Ladder builder and it'll show here. Planning from common bet sizes for now.</div>`}
 
-    ${sess?`<div class="sheet-actions" style="margin-top:14px;"><button class="btn" data-close-sheet>Cancel</button><button class="btn primary" id="cs-attach">🚢 Track this session</button></div>`:''}
+    ${trip?`<div class="sheet-actions" style="margin-top:14px;"><button class="btn" data-close-sheet>Cancel</button><button class="btn primary" id="cs-attach">🚢 Track on this bankroll</button></div>`:''}
 
     <div id="cs-result"></div>
 
@@ -4951,168 +4953,119 @@ function openCruiseStrikeSheet(sessionId){
     paint($('cs-machine'),'mk',csState.machineKey);
     const attach=$('cs-attach');
     if(attach)attach.addEventListener('click',()=>{
-      if(!sess||!lastPlan||!(lastPlan.cruiseBet>0))return;
-      csStartPlan(sess,lastPlan);
+      if(!trip||!lastPlan||!(lastPlan.cruiseBet>0))return;
+      csStartTripPlan(trip,lastPlan);
     });
     compute();
   });
 }
-// Write a fresh Cruise & Strike plan onto a session and open its live tracker.
-function csStartPlan(s,plan){
-  s.cs={v:1,bankroll:plan.bankroll,hours:plan.hours,strikeShare:plan.strikeShare,lockGoal:plan.lockGoal,
-    machineKey:plan.machineKey||'',cruiseBet:plan.cruiseBet,cruiseBetPlan:plan.cruiseBet,strikeBet:plan.strikeBet,
-    cruiseWallet:plan.cruiseWallet,strikeWallet:plan.strikeWallet,cruiseSet:plan.cruiseSet||'',strikeSet:plan.strikeSet||'',
-    cruiseRemaining:plan.cruiseWallet,strikeRemaining:plan.strikeWallet,lockUp:0,
+// Start (or replace) a Cruise & Strike plan on the ACTIVE BANKROLL (trip). Strike is a reserve
+// carved off the top; the Cruise budget is whatever's left of the bankroll after that reserve, and
+// the live board derives both from the real buy-in/cash-out ledger — no spin logging.
+function csStartTripPlan(t,plan){
+  const B=plan.bankroll;
+  t.cs={v:2,bankrollAtStart:B,hours:plan.hours,strikeShare:plan.strikeShare,lockGoal:plan.lockGoal,
+    machineKey:plan.machineKey||'',cruiseBet:plan.cruiseBet,strikeBet:plan.strikeBet,
+    cruiseSet:plan.cruiseSet||'',strikeSet:plan.strikeSet||'',
+    strikeReserve:plan.strikeShare>0?csRound2(B*plan.strikeShare):0,
     strikeStarted:false,startedAt:new Date().toISOString(),ruleBreaks:[]};
-  saveCs(s);
+  saveTripCs(t);
   closeSheet();
-  if(currentTab==='today')renderToday();
-  toast('Cruise & Strike started — tracking on the card.');
+  if(currentTab==='bankroll')renderBankroll();else if(currentTab==='today')renderToday();
+  toast('Cruise & Strike started — it rides your bankroll now.');
 }
-// Persist the tracker state (fire-and-forget partial save, like the Attack Ladder). A rare failure
-// just means it reloads from the last saved value — the live numbers on screen stay correct.
-function saveCs(s){
-  api('ct-write',{action:'save-session',id:s.id,cs:s.cs})
-    .then(r=>{if(!r||!r.ok)toast('Tracker didn’t save — it’ll revert on reload.');else cacheState();}).catch(()=>{});
+// Persist the trip's plan (fire-and-forget, like the Attack Ladder). Only the plan is stored; every
+// live number is derived from the trip totals, so there's nothing else to keep in sync.
+function saveTripCs(t){
+  api('ct-write',{action:'set-trip-cs',id:t.id,cs:t.cs})
+    .then(r=>{if(!r||!r.ok)toast('Plan didn’t save — it’ll revert on reload.');else{applyBootstrap(r&&r.bootstrap);cacheState();}}).catch(()=>{});
 }
-// Live profit = everything still yours minus what you brought. Drives the win-locked badge.
-function csProfit(cs){return csRound2((num(cs.lockUp)+num(cs.cruiseRemaining)+num(cs.strikeRemaining))-num(cs.bankroll));}
 function csElapsedMin(cs){const t=Date.parse(cs.startedAt);return t?Math.max(0,Math.floor((Date.now()-t)/60000)):0;}
 function csFmtDur(min){const h=Math.floor(min/60),m=min%60;return h?`${h}h${m?(' '+m+'m'):''}`:`${m}m`;}
-function csLogBreak(s,kind,note){(s.cs.ruleBreaks=s.cs.ruleBreaks||[]).push({t:new Date().toISOString(),kind,note:note||''});}
+function csLogBreak(t,kind,note){(t.cs.ruleBreaks=t.cs.ruleBreaks||[]).push({at:new Date().toISOString(),kind,note:note||''});}
+// Any open slot/VP session currently betting above the plan's Cruise bet? (drives the chase caution)
+function csAnyBetAbovePlan(cs){const b=num(cs.cruiseBet);if(!(b>0))return false;
+  return (state.sessions||[]).some(s=>isOpen(s)&&isSlotty(s.category)&&num(s.bet_size)>b+1e-9);}
+// Derive the live state of a plan from the trip totals (tt). Pure — no stored running wallets.
+// Cruise/Strike "available" are a notional split of the one real bankroll_wallet.
+function csDerive(t,tt){
+  const cs=t.cs;if(!cs||!tt)return null;
+  const bank=num(tt.bankroll_wallet);
+  const reserve=cs.strikeStarted?0:num(cs.strikeReserve);        // released once Strike begins
+  const strikeHeld=Math.max(0,Math.min(reserve,bank));           // can't hold back more than you have
+  const cruiseAvail=cs.strikeStarted?0:Math.max(0,bank-strikeHeld);  // cruise phase ends when Strike starts
+  const strikeAvail=cs.strikeStarted?bank:strikeHeld;            // in strike phase the whole roll is strike money
+  const net=num(tt.net);
+  const elapsed=csElapsedMin(cs),timeUp=cs.hours>0&&elapsed>=cs.hours*60;
+  return {bank,cruiseAvail,strikeAvail,strikeHeld,lockUp:num(tt.cashout_wallet),net,elapsed,timeUp,
+    cruiseDry:cruiseAvail<num(cs.cruiseBet)-1e-9,
+    locked:cs.lockGoal>0&&net>=cs.lockGoal-1e-9,
+    strikeOn:num(cs.strikeReserve)>0||cs.strikeStarted,
+    cSpins:cs.cruiseBet>0?Math.floor(cruiseAvail/cs.cruiseBet):0,
+    sSpins:cs.strikeBet>0?Math.floor(strikeAvail/cs.strikeBet):0};
+}
 
-// The widget shown on an active slot/VP card. No plan yet → a start button; otherwise the live board.
-function csTrackerWidget(s){
-  if(!s.cs)return `<button type="button" class="btn cs-start" data-csnew="${s.id}">🚢 Cruise &amp; Strike plan</button>`;
-  const cs=s.cs, strikeOn=num(cs.strikeWallet)>0;
-  const profit=csProfit(cs), locked=cs.lockGoal>0&&profit>=cs.lockGoal-1e-9;
-  const elapsed=csElapsedMin(cs), timeUp=elapsed>=cs.hours*60;
-  const cruiseDry=num(cs.cruiseRemaining)<num(cs.cruiseBet)-1e-9;
-  const stop=cruiseDry||timeUp;
-  const cSpinsLeft=cs.cruiseBet>0?Math.floor(num(cs.cruiseRemaining)/cs.cruiseBet):0;
-  const sSpinsLeft=cs.strikeBet>0?Math.floor(num(cs.strikeRemaining)/cs.strikeBet):0;
-  const bumped=num(cs.cruiseBet)>num(cs.cruiseBetPlan||cs.cruiseBet)+1e-9;
-  const badge=locked
-    ? `<span class="cst-badge">🔒 Win locked</span>`
-    : `<span class="cst-badge${profit<-1e-9?' down':''}">${signMoney(profit)}</span>`;
+// The live board for the ACTIVE BANKROLL. No plan → a start button; otherwise the derived board.
+function csBoardHTML(t,tt){
+  if(!t||!t.cs)return `<button type="button" class="btn cs-start" data-csplan>🚢 Cruise &amp; Strike plan</button>`;
+  const cs=t.cs, d=csDerive(t,tt);
+  const phase=cs.strikeStarted?'Strike':'Cruise';
+  const badge=d.locked?`<span class="cst-badge">🔒 Win locked</span>`:`<span class="cst-badge${d.net<-1e-9?' down':''}">${signMoney(d.net)}</span>`;
   const breaks=(cs.ruleBreaks||[]).length;
   const cruiseSub=cs.cruiseSet?esc(cs.cruiseSet):`${money(cs.cruiseBet)}/spin`;
-  const strikeSub=!strikeOn?'off (0% share)':(cs.strikeStarted?(cs.strikeSet?esc(cs.strikeSet):`${money(cs.strikeBet)}/spin`):'tap Start Strike');
+  const strikeSub=!d.strikeOn?'off (0% share)':(cs.strikeStarted?(cs.strikeSet?esc(cs.strikeSet):`${money(cs.strikeBet)}/spin`):`held · ${cs.strikeSet?esc(cs.strikeSet):money(cs.strikeBet)+'/spin'}`);
   let prompt='';
-  if(stop)prompt=`<div class="cst-prompt stop">🏁 ${cruiseDry?'Cruise wallet is spent.':"Time's up."} ${strikeOn&&!cs.strikeStarted?'Use Strike now or take it home.':'Take it home — lock what you have.'}</div>`;
-  // Action buttons
+  if(!cs.strikeStarted&&(d.cruiseDry||d.timeUp))
+    prompt+=`<div class="cst-prompt stop">🏁 ${d.cruiseDry?'Cruise budget is spent.':"Time's up."} ${d.strikeOn?'Use Strike now or take it home.':'Take it home — set your winnings aside.'}</div>`;
+  if(!cs.strikeStarted&&d.net<-1e-9&&csAnyBetAbovePlan(cs))
+    prompt+=`<div class="cst-prompt chase">⚠️ A session is betting above your ${money(cs.cruiseBet)} Cruise bet while you're down. Raising bets while down is the Chase pattern — the sim showed an 11.5% chance of losing $1,500 or more.</div>`;
   const acts=[];
-  acts.push(`<button type="button" class="btn" data-csact="cruise-spin" data-cs="${s.id}" ${cruiseDry?'disabled':''}>− Cruise spin</button>`);
-  acts.push(`<button type="button" class="btn" data-csact="lock" data-cs="${s.id}">🔒 Lock a win</button>`);
-  if(strikeOn){
-    if(!cs.strikeStarted)acts.push(`<button type="button" class="btn wide" data-csact="strike-start" data-cs="${s.id}">⚡ Start Strike (${money(cs.strikeBet)}/spin)</button>`);
-    else acts.push(`<button type="button" class="btn wide" data-csact="strike-spin" data-cs="${s.id}" ${num(cs.strikeRemaining)<num(cs.strikeBet)-1e-9?'disabled':''}>− Strike spin (${money(cs.strikeBet)})</button>`);
-  }
-  if(cruiseDry&&(num(cs.strikeRemaining)>=num(cs.cruiseBet)||num(cs.lockUp)>=num(cs.cruiseBet)))
-    acts.push(`<button type="button" class="btn wide" data-csact="reload" data-cs="${s.id}">↩ Reload cruise — breaks the rule</button>`);
-  acts.push(`<button type="button" class="btn wide" data-csact="bump" data-cs="${s.id}">▲ Raise cruise bet${bumped?` (now ${money(cs.cruiseBet)})`:''}</button>`);
-  return `<div class="cs-track" data-cstrack="${s.id}">
-    <div class="cst-head">🚢 Cruise &amp; Strike<span class="cst-sp"></span>${badge}<button type="button" class="cst-x" data-csdrop="${s.id}" aria-label="End plan">✕</button></div>
+  if(d.strikeOn&&!cs.strikeStarted)acts.push(`<button type="button" class="btn wide" data-csact="strike-start">⚡ Start Strike (${cs.strikeSet?esc(cs.strikeSet):money(cs.strikeBet)+'/spin'})</button>`);
+  acts.push(`<button type="button" class="btn" data-csact="replan">✎ Re-plan</button>`);
+  acts.push(`<button type="button" class="btn" data-csact="end">✕ End plan</button>`);
+  return `<div class="cs-track" data-csboard="${t.id}">
+    <div class="cst-head">🚢 Cruise &amp; Strike<span class="cst-sp"></span>${badge}</div>
     <div class="cst-body">
       <div class="cst-wallets">
-        <div class="cst-w cst-cruise"><div class="cw-lab">🚢 Cruise</div><div class="cw-amt">${money(cs.cruiseRemaining)}</div><div class="cw-sub">${cruiseSub} · ${cSpinsLeft.toLocaleString()} left</div></div>
-        <div class="cst-w cst-strike${strikeOn?'':' off'}"><div class="cw-lab">⚡ Strike</div><div class="cw-amt">${money(cs.strikeRemaining)}</div><div class="cw-sub">${strikeSub}${strikeOn&&cs.strikeStarted?` · ${sSpinsLeft.toLocaleString()} left`:''}</div></div>
-        <div class="cst-w cst-lock"><div class="cw-lab">🔒 Locked</div><div class="cw-amt">${money(cs.lockUp)}</div><div class="cw-sub">goal +${money(cs.lockGoal)}</div></div>
+        <div class="cst-w cst-cruise${cs.strikeStarted?' off':''}"><div class="cw-lab">🚢 Cruise</div><div class="cw-amt">${money(d.cruiseAvail)}</div><div class="cw-sub">${cruiseSub} · ≈${d.cSpins.toLocaleString()} spins</div></div>
+        <div class="cst-w cst-strike${d.strikeOn?'':' off'}"><div class="cw-lab">⚡ Strike${cs.strikeStarted?' · live':''}</div><div class="cw-amt">${money(d.strikeAvail)}</div><div class="cw-sub">${strikeSub}</div></div>
+        <div class="cst-w cst-lock"><div class="cw-lab">🔒 Lock Up</div><div class="cw-amt">${money(d.lockUp)}</div><div class="cw-sub">goal +${money(cs.lockGoal)}</div></div>
       </div>
       ${prompt}
       <div class="cst-actions">${acts.join('')}</div>
-      <div class="cst-meta"><span>⏱ ${csFmtDur(elapsed)} / ${cs.hours}h</span><span>${bumped?`<span class="cst-break">bet raised above plan</span>`:''}${breaks?`${bumped?' · ':''}<span class="cst-break">${breaks} rule break${breaks===1?'':'s'}</span>`:''}</span></div>
+      <div class="cst-meta"><span>⏱ ${csFmtDur(d.elapsed)} / ${cs.hours}h · ${phase} phase</span><span>${breaks?`<span class="cst-break">${breaks} rule break${breaks===1?'':'s'}</span>`:''}</span></div>
     </div>
   </div>`;
 }
-// A tap moved the plan's state; persist + repaint the whole card from the updated session object.
-function csAfterAction(s){if(currentTab==='today')renderToday();saveCs(s);}
-function bindCsTracker(w){
-  w.querySelectorAll('[data-csnew]').forEach(b=>b.addEventListener('click',()=>openCruiseStrikeSheet(b.dataset.csnew)));
-  w.querySelectorAll('[data-csdrop]').forEach(b=>b.addEventListener('click',async()=>{
-    const s=findSession(b.dataset.csdrop);if(!s||!s.cs)return;
-    if(!await confirmDialog('Remove the Cruise & Strike plan from this session?',{confirmLabel:'Remove',danger:true}))return;
-    s.cs=null;csAfterAction(s);}));
-  w.querySelectorAll('[data-csact]').forEach(b=>b.addEventListener('click',()=>csAction(b.dataset.cs,b.dataset.csact)));
+// Wire the board (and the start/strip buttons) inside a container. Reused by Today and Bankroll.
+function bindCsBoard(w){
+  if(!w)return;
+  w.querySelectorAll('[data-csplan]').forEach(b=>b.addEventListener('click',()=>openCruiseStrikeSheet()));
+  w.querySelectorAll('[data-csboard] [data-csact]').forEach(b=>b.addEventListener('click',()=>
+    csBoardAction(b.closest('[data-csboard]').dataset.csboard,b.dataset.csact)));
 }
-async function csAction(id,act){
-  const s=findSession(id);if(!s||!s.cs)return;const cs=s.cs;
-  if(act==='cruise-spin'){
-    if(num(cs.cruiseRemaining)<num(cs.cruiseBet)-1e-9)return;
-    cs.cruiseRemaining=csRound2(num(cs.cruiseRemaining)-num(cs.cruiseBet));csAfterAction(s);return;
-  }
+function csBoardRerender(t){saveTripCs(t);if(currentTab==='bankroll')renderBankroll();else if(currentTab==='today')renderToday();}
+async function csBoardAction(tripId,act){
+  const t=state.active_trip;if(!t||!t.cs||t.id!==tripId)return;
   if(act==='strike-start'){
-    if(cs.strikeStarted)return;
-    cs.strikeStarted=true;cs.strikeStartedAt=new Date().toISOString();csAfterAction(s);return;
+    if(t.cs.strikeStarted)return;
+    if(!await confirmDialog('Start the Strike burst now? Your Strike reserve becomes live big-bet money and the Cruise phase ends.',{confirmLabel:'Start Strike'}))return;
+    t.cs.strikeStarted=true;t.cs.strikeStartedAt=new Date().toISOString();csBoardRerender(t);return;
   }
-  if(act==='strike-spin'){
-    if(!cs.strikeStarted){toast('Start Strike first.');return;}
-    if(num(cs.strikeRemaining)<num(cs.strikeBet)-1e-9)return;
-    cs.strikeRemaining=csRound2(num(cs.strikeRemaining)-num(cs.strikeBet));csAfterAction(s);return;
-  }
-  if(act==='lock'){openCsLockWin(s);return;}
-  if(act==='reload'){
-    const need=num(cs.cruiseBet);
-    if(!await confirmDialog('No-refill rule: Cruise is spent. Moving Strike or Lock-up money back into Cruise breaks the plan. Do it anyway?',{confirmLabel:'Break the rule',danger:true}))return;
-    let from='';
-    if(num(cs.strikeRemaining)>=need){cs.strikeRemaining=csRound2(num(cs.strikeRemaining)-need);from='Strike';}
-    else if(num(cs.lockUp)>=need){cs.lockUp=csRound2(num(cs.lockUp)-need);from='Lock-up';}
-    else{toast('Nothing left to reload from.');return;}
-    cs.cruiseRemaining=csRound2(num(cs.cruiseRemaining)+need);
-    csLogBreak(s,'refill',`Reloaded ${money(need)} into Cruise from ${from}`);
-    csAfterAction(s);return;
-  }
-  if(act==='bump'){
-    const cur=num(cs.cruiseBet);
-    const next=CS_BETS.find(b=>b>cur+1e-9);
-    if(!next){toast('Already at the top bet.');return;}
-    const down=csProfit(cs)<-1e-9;
-    if(down){
-      if(!await confirmDialog('Raising bets while down is the Chase pattern. The sim showed an 11.5% chance of losing $1,500 or more. Raise the Cruise bet anyway?',{confirmLabel:'Raise anyway',danger:true}))return;
-      csLogBreak(s,'chase',`Raised Cruise bet ${money(cur)} → ${money(next)} while down ${money(csProfit(cs))}`);
-    }
-    cs.cruiseBetPlan=cs.cruiseBetPlan||cur;cs.cruiseBet=next;cs.cruiseSet='';   // manual bump drops the machine-setting label
-    csAfterAction(s);return;
+  if(act==='replan'){openCruiseStrikeSheet();return;}
+  if(act==='end'){
+    if(!await confirmDialog('End the Cruise & Strike plan for this bankroll?',{confirmLabel:'End plan',danger:true}))return;
+    t.cs=null;csBoardRerender(t);return;
   }
 }
-// Lock a win into the one-way Lock-up wallet (reuses the buy-in sheet pattern).
-function openCsLockWin(s){
-  openSheet('Lock a win',`
-    <div class="muted" style="font-size:13px;margin-bottom:8px;">Money you're taking off the table and <b>not replaying</b>. It only comes back out at final cash-out.</div>
-    <label class="field">Amount to lock up</label>
-    <div class="money-input"><span class="dollar">$</span><input id="cl-amt" inputmode="decimal" placeholder="100" autofocus></div>
-    <div class="sheet-actions"><button class="btn" data-close-sheet>Cancel</button>
-      <button class="btn primary" id="cl-go">🔒 Lock it up</button></div>
-  `,()=>{
-    const inp=document.getElementById('cl-amt');applyCents&&applyCents(inp,false);
-    document.getElementById('cl-go').addEventListener('click',()=>{
-      const v=num(inp.value);if(!(v>0)){toast('Enter an amount.');return;}
-      s.cs.lockUp=csRound2(num(s.cs.lockUp)+v);
-      closeSheet();if(currentTab==='today')renderToday();saveCs(s);
-      toast(`Locked ${money(v)} — ${money(s.cs.lockUp)} safe.`);
-    });
-  });
-}
-// Read-only recap of a session's Cruise & Strike plan + how it played out, for the edit/detail view.
-function csRecapHTML(s){
-  if(!s.cs)return '';
-  const cs=s.cs, profit=csProfit(cs), strikeOn=num(cs.strikeWallet)>0, breaks=(cs.ruleBreaks||[]).length;
-  const row=(k,v)=>`<div class="k">${k}</div><div class="v">${v}</div>`;
-  return `<div class="cs-recap">
-    <div class="csr-h">🚢 Cruise &amp; Strike</div>
-    <div class="csr-grid">
-      ${row('Bankroll',money(cs.bankroll))}
-      ${row('Plan',`${cs.hours}h · ${Math.round(cs.strikeShare*100)}% strike`)}
-      ${row('Cruise bet',`${money(cs.cruiseBet)}${cs.cruiseSet?' · '+esc(cs.cruiseSet):''}`)}
-      ${row('Cruise left',money(cs.cruiseRemaining))}
-      ${strikeOn?row('Strike bet',`${money(cs.strikeBet)}${cs.strikeStarted?'':' · unused'}`):''}
-      ${strikeOn?row('Strike left',money(cs.strikeRemaining)):''}
-      ${row('Locked up',money(cs.lockUp))}
-      ${row('Win-lock goal',`+${money(cs.lockGoal)}`)}
-      ${row('Plan net',signMoney(profit))}
-      ${breaks?row('Rule breaks',`<span style="color:var(--loss)">${breaks}</span>`):''}
-    </div>
-  </div>`;
+// No-refill rule: returns true if the Lock Up → Bankroll move may proceed. With an active plan it
+// warns first and, on override, logs a rule break (persisted) before the caller does the move.
+async function csRefillGuard(t){
+  if(!t||!t.cs)return true;
+  if(!await confirmDialog('No-refill rule: moving locked-up winnings back into the Bankroll re-exposes them to your Cruise bets. Do it anyway?',{confirmLabel:'Break the rule',danger:true}))return false;
+  csLogBreak(t,'refill','Returned Lock Up to Bankroll');
+  await api('ct-write',{action:'set-trip-cs',id:t.id,cs:t.cs});
+  return true;
 }
 
 // Build/edit one table. `profile` null = new; else {id?,key?,label,note,tiers}. No id ⇒ saves new.
@@ -5393,7 +5346,6 @@ function mockWrite(b){
       if('ladder_rung' in b)s.ladder_rung=b.ladder_rung==null?null:Math.max(0,Math.round(num(b.ladder_rung)));
       if('ladder_lock' in b)s.ladder_lock=b.ladder_lock==null?null:Math.max(0,Math.round(num(b.ladder_lock)));
       if('bet_profile' in b)s.bet_profile=b.bet_profile||null;
-      if('cs' in b)s.cs=b.cs||null;   // Cruise & Strike live plan + tracker state (object)
       if('cash_out' in b)s.cash_out=b.cash_out===''||b.cash_out==null?null:num(b.cash_out);
       if('cashout_dest' in b)s.cashout_dest=b.cashout_dest==='cashout'?'cashout':'bankroll';
     }else{
@@ -5424,6 +5376,7 @@ function mockWrite(b){
   else if(a==='save-trip'){if(b.id){const t=mockDB.trips.find(x=>x.id===b.id);if(t)Object.assign(t,{name:b.name,casino:b.casino,starting_bankroll:num(b.starting_bankroll)});}
     else mockDB.trips.push({id:mockId('t'),name:b.name,casino:b.casino,starting_bankroll:num(b.starting_bankroll),start_date:b.start_date||todayLocal(),started_at:new Date().toISOString(),ended_at:null});}
   else if(a==='close-trip'){const t=mockDB.trips.find(x=>x.id===b.id);if(t)t.ended_at=new Date().toISOString();}
+  else if(a==='set-trip-cs'){const t=mockDB.trips.find(x=>x.id===b.id);if(t)t.cs=b.cs||null;}   // Cruise & Strike plan (bankroll-level)
   // ── Bankroll ledger (one active trip = one bankroll) ──
   else if(a==='bankroll-topup'){const t=mockDB.trips.find(x=>x.id===b.trip_id&&!x.ended_at);if(t&&num(b.amount)>0){
     (mockDB.bankroll_events=mockDB.bankroll_events||[]).push({id:mockId('be'),trip_id:t.id,type:'topup',amount:num(b.amount),note:b.note||null,casino:t.casino||null,created_at:new Date().toISOString()});}}
