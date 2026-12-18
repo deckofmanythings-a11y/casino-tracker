@@ -1033,7 +1033,7 @@
 //  Supabase Auth (email/password) identity; Supabase Edge Functions
 //  (ct-whoami / ct-data / ct-write / ct-scan-ticket) scoped per user by JWT.
 // ═══════════════════════════════════════════════════════════════════════════
-const APP_VERSION='0.9.103';
+const APP_VERSION='0.9.104';
 document.getElementById('version-tag').textContent='v'+APP_VERSION;
 
 // ── Crash reporter ─────────────────────────────────────────────────────────
@@ -4819,6 +4819,8 @@ const CS_CRUISE_SPINS={1:400,2:700,3:950,4:1200};   // cruise spin targets by se
 const CS_STRIKE_SPINS=25;
 const CS_BETS=[0.25,0.40,0.50,0.60,0.75,0.88,1.00,1.20,1.25,1.50,1.76,2.00,2.50,3.00,3.75,4.00,5.00,6.00,7.50,8.00,10,12,15,20,25,30,40,50,75,100];
 const csRound2=n=>Math.round(n*100)/100;
+// Strike is a ticket you make at the start of the day, paid in $100 bills — round the reserve to a whole $100.
+const csRound100=n=>Math.round(num(n)/100)*100;
 function csSnap(target){if(!(target>0))return 0;let best=0;for(const b of CS_BETS){if(b<=target+1e-9)best=b;else break;}return best;}
 // Snap to one of the user's saved bet tables (the same ladders the slot sessions use — no JSON).
 // Pick the denom×credits combo whose dollar bet is the highest at or below `target`. Tie on dollars:
@@ -4848,7 +4850,7 @@ function csGridHTML(userBank,share,sSpins){
   if(uB>0&&!steps.includes(uB))steps.push(uB);
   steps.sort((a,b)=>a-b);
   const cols=[1,2,4];
-  const cell=(bk,h)=>{const sw=csRound2(bk*share),cw=bk-sw;const cb=csSnap(cw/(CS_CRUISE_SPINS[h]||700));const sb=share>0?csSnap(sw/sSpins):0;
+  const cell=(bk,h)=>{const sw=share>0?csRound100(bk*share):0,cw=bk-sw;const cb=csSnap(cw/(CS_CRUISE_SPINS[h]||700));const sb=share>0?csSnap(sw/sSpins):0;
     const c=cb>0?money(cb):'—';return share>0?`${c} / ${sb>0?money(sb):'—'}`:c;};
   const head=`<thead><tr><th>Bankroll</th>${cols.map(h=>`<th class="r">${h}h</th>`).join('')}</tr></thead>`;
   const rows=steps.map(bk=>`<tr${bk===uB?' class="rl-now"':''}><td>${money(bk)}</td>${cols.map(h=>`<td class="r">${cell(bk,h)}</td>`).join('')}</tr>`).join('');
@@ -4908,7 +4910,7 @@ function openCruiseStrikeSheet(){
       if(!(bank>0)){host.innerHTML='<div class="pl-res-sub" style="margin-top:14px;">Enter a bankroll above.</div>';lastPlan=null;const ab=$('cs-attach');if(ab)ab.disabled=true;return;}
       const h=csState.hours, cSpins=CS_CRUISE_SPINS[h]||700, share=csState.strikeShare, strikeOn=share>0;
       const sSpins=csState.strikeSpins>0?csState.strikeSpins:CS_STRIKE_SPINS;
-      const strikeWallet=csRound2(bank*share), cruiseWallet=csRound2(bank-strikeWallet);
+      const strikeWallet=strikeOn?csRound100(bank*share):0, cruiseWallet=csRound2(bank-strikeWallet);
       const cruiseTarget=cruiseWallet/cSpins, strikeTarget=strikeOn?strikeWallet/sSpins:0;
       const cruiseBet=csSnap(cruiseTarget), strikeBet=strikeOn?csSnap(strikeTarget):0;
       const cruiseSpinsA=cruiseBet>0?Math.floor(cruiseWallet/cruiseBet):0;
@@ -4967,7 +4969,7 @@ function csStartTripPlan(t,plan){
   t.cs={v:2,bankrollAtStart:B,hours:plan.hours,strikeShare:plan.strikeShare,lockGoal:plan.lockGoal,
     machineKey:plan.machineKey||'',cruiseBet:plan.cruiseBet,strikeBet:plan.strikeBet,
     cruiseSet:plan.cruiseSet||'',strikeSet:plan.strikeSet||'',
-    strikeReserve:plan.strikeShare>0?csRound2(B*plan.strikeShare):0,
+    strikeReserve:plan.strikeShare>0?csRound100(B*plan.strikeShare):0,
     strikeStarted:false,startedAt:new Date().toISOString(),ruleBreaks:[]};
   saveTripCs(t);
   closeSheet();
